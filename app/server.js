@@ -543,6 +543,43 @@ app.get('/api/operadores', authMiddleware, async (req, res) => {
   }
 });
 
+// ------------------------------------------------------------------------------
+// 6. ROTAS DE FINANCEIRO E CONTAS A RECEBER (MODELO DE CONTAS A RECEBER.xlsx)
+// ------------------------------------------------------------------------------
+app.get('/api/financeiro/contas-receber', authMiddleware, async (req, res) => {
+  const { status, competencia } = req.query;
+  try {
+    let query = 'SELECT * FROM contas_receber WHERE 1=1';
+    const params = [];
+
+    if (status) {
+      params.push(status.toLowerCase());
+      query += ` AND LOWER(status) = $${params.length}`;
+    }
+    if (competencia) {
+      params.push(competencia);
+      query += ` AND competencia ILIKE $${params.length}`;
+    }
+
+    query += ' ORDER BY data_vencimento ASC, numero_lancamento ASC';
+    const result = await pool.query(query, params);
+    return res.json(result.rows);
+  } catch (err) {
+    console.error('[Contas a Receber Error]:', err);
+    return res.status(500).json({ error: 'Erro ao listar contas a receber' });
+  }
+});
+
+app.get('/api/financeiro/resumo', authMiddleware, async (req, res) => {
+  try {
+    const result = await pool.query('SELECT * FROM view_resumo_financeiro');
+    return res.json(result.rows[0] || {});
+  } catch (err) {
+    console.error('[Resumo Financeiro Error]:', err);
+    return res.status(500).json({ error: 'Erro ao buscar resumo financeiro' });
+  }
+});
+
 // Fallback para SPA
 app.get('*', (req, res) => {
   res.sendFile(path.join(__dirname, 'public', 'index.html'));

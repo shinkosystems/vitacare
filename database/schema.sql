@@ -151,6 +151,74 @@ CREATE TABLE IF NOT EXISTS vencimentos_documentos (
 CREATE INDEX IF NOT EXISTS idx_vencimentos_data ON vencimentos_documentos(data_vencimento);
 CREATE INDEX IF NOT EXISTS idx_vencimentos_alerta ON vencimentos_documentos(status_alerta);
 
+-- ------------------------------------------------------------------------------
+-- 7. TABELA: contratos_servicos (Contratos de SST, eSocial e Laudos Periódicos)
+-- ------------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS contratos_servicos (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    empresa_id UUID NOT NULL REFERENCES empresas_clientes(id) ON DELETE CASCADE,
+    entidade_recebedora VARCHAR(50) DEFAULT 'MORATTI' CHECK (entidade_recebedora IN ('MORATTI', 'VITACARE', 'SMT')),
+    tipo_servico VARCHAR(50) NOT NULL CHECK (tipo_servico IN ('gestao_sst', 'esocial', 'renovacao_pgr_pcmso', 'exames', 'visitas_tecnicas')),
+    descricao_plano VARCHAR(255),
+    valor_mensal NUMERIC(10, 2) NOT NULL DEFAULT 0.00,
+    total_parcelas INTEGER DEFAULT 12,
+    data_inicio DATE NOT NULL,
+    data_fim DATE,
+    dia_vencimento INTEGER DEFAULT 10,
+    forma_cobranca VARCHAR(30) DEFAULT 'boleto' CHECK (forma_cobranca IN ('boleto', 'pix', 'debito', 'transferencia')),
+    status VARCHAR(30) DEFAULT 'vigente' CHECK (status IN ('vigente', 'renovacao_pendente', 'cancelado', 'encerrado')),
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE INDEX IF NOT EXISTS idx_contratos_empresa ON contratos_servicos(empresa_id);
+CREATE INDEX IF NOT EXISTS idx_contratos_status ON contratos_servicos(status);
+
+-- ------------------------------------------------------------------------------
+-- 8. TABELA: contas_receber (Faturamento e Parcelas — Baseado em 'MODELO DE CONTAS A RECEBER.xlsx')
+-- ------------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS contas_receber (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    numero_lancamento INTEGER, -- Coluna A: Nº
+    empresa_id UUID REFERENCES empresas_clientes(id) ON DELETE SET NULL, -- Coluna B: CLIENTE
+    cliente_nome_raw VARCHAR(255), -- Nome literal do cliente na planilha
+    contrato_id UUID REFERENCES contratos_servicos(id) ON DELETE SET NULL,
+    entidade_recebedora VARCHAR(50) DEFAULT 'MORATTI', -- Coluna C: ONDE RECEBER ('MORATTI', 'VITACARE', 'SMT')
+    forma_liquidacao VARCHAR(20) DEFAULT 'B', -- Coluna D: QT ('B' = Boleto, 'D' = Débito/Direto)
+    referencia VARCHAR(255) NOT NULL, -- Coluna E: REFERENCIA (ex: '9 DE 12 NF', 'PGRS', 'EXAMES', 'VISITAS TÉCNICAS')
+    tipo_servico VARCHAR(50), -- 'gestao_mensal', 'renovacao_pgr_pcmso', 'pgr_avulso', 'exames', 'esocial', 'visita_tecnica'
+    parcela_atual INTEGER, -- Ex: 9
+    total_parcelas INTEGER, -- Ex: 12
+    competencia VARCHAR(30), -- Ex: 'OUTUBRO/2026', 'SETEMBRO'
+    valor NUMERIC(10, 2) NOT NULL, -- Coluna F: VALOR
+    data_vencimento DATE NOT NULL, -- Coluna G: DT.VENC.
+    data_pagamento DATE, -- Coluna H: DT. DE PGTO
+    status VARCHAR(30) DEFAULT 'pendente' CHECK (status IN ('pendente', 'pago', 'enviado', 'vencido', 'cancelado')), -- Coluna I: STATUS
+    numero_nf_boleto VARCHAR(100), -- Coluna J: NF/BO
+    observacoes TEXT,
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE INDEX IF NOT EXISTS idx_contas_receber_empresa ON contas_receber(empresa_id);
+CREATE INDEX IF NOT EXISTS idx_contas_receber_vencimento ON contas_receber(data_vencimento);
+CREATE INDEX IF NOT EXISTS idx_contas_receber_status ON contas_receber(status);
+
+-- ------------------------------------------------------------------------------
+-- 9. VIEW: view_resumo_financeiro (Indicadores de Faturamento e Baixa)
+-- ------------------------------------------------------------------------------
+CREATE OR REPLACE VIEW view_resumo_financeiro AS
+SELECT
+    COUNT(*) AS total_titulos,
+    COALESCE(SUM(valor), 0.00) AS total_lancado,
+    COALESCE(SUM(CASE WHEN LOWER(status) = 'pago' THEN valor ELSE 0.00 END), 0.00) AS total_recebido,
+    COALESCE(SUM(CASE WHEN LOWER(status) != 'pago' THEN valor ELSE 0.00 END), 0.00) AS total_restante,
+    ROUND(
+        (COALESCE(SUM(CASE WHEN LOWER(status) = 'pago' THEN valor ELSE 0.00 END), 0.00) / 
+        NULLIF(COALESCE(SUM(valor), 0.00), 0)) * 100, 2
+    ) AS percentual_recebido
+FROM contas_receber;
+
 -- ==============================================================================
 -- SEED INICIAL: Os 9 Operadores da Equipe VitaCare / GM SST
 -- ==============================================================================
