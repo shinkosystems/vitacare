@@ -833,6 +833,16 @@ function formatarDataHora(dateStr) {
   return dia + '/' + mes + '/' + ano + ' às ' + hora + ':' + min;
 }
 
+function formatarDataBR(dateStr) {
+  if (!dateStr) return '';
+  const d = new Date(dateStr);
+  if (isNaN(d.getTime())) return String(dateStr).split('T')[0];
+  const dia = String(d.getUTCDate()).padStart(2, '0');
+  const mes = String(d.getUTCMonth() + 1).padStart(2, '0');
+  const ano = d.getUTCFullYear();
+  return `${dia}/${mes}/${ano}`;
+}
+
 function capitalizar(str) {
   if (!str) return '';
   return str.charAt(0).toUpperCase() + str.slice(1);
