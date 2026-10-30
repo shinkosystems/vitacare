@@ -691,16 +691,24 @@
               </div>
             </div>
 
-            <!-- Ordenação -->
-            <div class="flex items-center gap-2 self-end sm:self-auto">
-              <span class="text-xs text-[#86868b] font-medium hidden sm:inline">Ordenar:</span>
-              <select id="clientes-ordenar" onchange="carregarClientes()" 
-                class="bg-[#ebebed] text-[#1d1d1f] text-xs font-semibold px-3 py-1.5 rounded-xl border border-[#e5e5ea] shadow-2xs focus:outline-none focus:ring-2 focus:ring-[#0071e3]">
-                <option value="nome_asc">Nome (A–Z)</option>
-                <option value="nome_desc">Nome (Z–A)</option>
-                <option value="vencimento_urgente">Vencimento (Mais Urgente)</option>
-                <option value="vencimento_distante">Vencimento (Mais Distante)</option>
-              </select>
+            <!-- Botão Cadastrar Nova Empresa + Ordenação -->
+            <div class="flex items-center gap-2.5 self-end sm:self-auto">
+              <button onclick="abrirModalNovaEmpresa()" 
+                class="px-3.5 py-1.5 bg-[#0071e3] hover:bg-[#0077ed] text-white text-xs font-bold rounded-xl shadow-2xs transition flex items-center gap-1.5 active:scale-95 whitespace-nowrap">
+                <i data-feather="plus" class="w-3.5 h-3.5"></i>
+                <span>+ Nova Empresa</span>
+              </button>
+
+              <div class="flex items-center gap-2">
+                <span class="text-xs text-[#86868b] font-medium hidden sm:inline">Ordenar:</span>
+                <select id="clientes-ordenar" onchange="carregarClientes()" 
+                  class="bg-[#ebebed] text-[#1d1d1f] text-xs font-semibold px-3 py-1.5 rounded-xl border border-[#e5e5ea] shadow-2xs focus:outline-none focus:ring-2 focus:ring-[#0071e3]">
+                  <option value="nome_asc">Nome (A–Z)</option>
+                  <option value="nome_desc">Nome (Z–A)</option>
+                  <option value="vencimento_urgente">Vencimento (Mais Urgente)</option>
+                  <option value="vencimento_distante">Vencimento (Mais Distante)</option>
+                </select>
+              </div>
             </div>
           </div>
 
@@ -1493,6 +1501,145 @@
   </div>
 
   <!-- ========================================================================= -->
+  <!-- MODAL: CADASTRAR NOVA EMPRESA CLIENTE (APPLE HIG COM CONSULTA CNPJ AUTOMÁTICA) -->
+  <!-- ========================================================================= -->
+  <div id="modal-nova-empresa" class="fixed inset-0 z-[60] bg-slate-900/40 backdrop-blur-xl flex items-center justify-center p-3 sm:p-6 hidden transition-all">
+    <div class="w-full max-w-xl bg-white border border-black/[0.08] rounded-3xl p-6 sm:p-7 shadow-2xl flex flex-col max-h-[92vh] overflow-hidden space-y-4">
+      
+      <!-- Cabeçalho -->
+      <div class="flex items-center justify-between pb-3 border-b border-[#f2f2f7] shrink-0">
+        <div class="flex items-center gap-2.5">
+          <div class="w-9 h-9 rounded-2xl bg-blue-50 text-[#0071e3] border border-blue-200/60 flex items-center justify-center shadow-2xs font-bold text-sm">
+            <i data-feather="briefcase" class="w-4 h-4"></i>
+          </div>
+          <div>
+            <h3 class="text-sm sm:text-base font-bold text-[#1d1d1f] tracking-tight">Cadastrar Nova Empresa Cliente</h3>
+            <p class="text-[11px] text-[#86868b]">Preencha os dados ou consulte pelo CNPJ na Receita Federal</p>
+          </div>
+        </div>
+        <button onclick="fecharModalNovaEmpresa()" title="Fechar"
+          class="w-8 h-8 rounded-full bg-[#ebebed] hover:bg-[#e0e0e6] text-[#86868b] hover:text-[#1d1d1f] flex items-center justify-center transition-all active:scale-95 shadow-2xs">
+          <i data-feather="x" class="w-4 h-4"></i>
+        </button>
+      </div>
+
+      <!-- Formulário com Scroll -->
+      <form id="form-nova-empresa" onsubmit="salvarNovaEmpresa(event)" class="space-y-4 overflow-y-auto flex-1 pr-1">
+        
+        <!-- Campo CNPJ com Botão de Consulta Automática -->
+        <div class="p-3.5 bg-blue-50/50 border border-blue-200/60 rounded-2xl space-y-2">
+          <label class="block text-xs font-bold text-slate-800">
+            CNPJ da Empresa * <span class="text-[10px] font-normal text-[#86868b]">(Preencha para buscar dados automaticamente)</span>
+          </label>
+          <div class="flex gap-2">
+            <input type="text" id="nova-emp-cnpj" required placeholder="00.000.000/0000-00" onblur="consultarCNPJAutomatico()"
+              class="flex-1 px-3.5 py-2.5 bg-white border border-[#e5e5ea] rounded-xl text-xs text-[#1d1d1f] focus:outline-none focus:ring-2 focus:ring-[#0071e3] font-mono">
+            <button type="button" id="btn-buscar-cnpj" onclick="consultarCNPJAutomatico()"
+              class="px-3.5 py-2.5 bg-[#0071e3] hover:bg-[#0077ed] text-white text-xs font-bold rounded-xl shadow-2xs transition flex items-center gap-1.5 shrink-0 active:scale-95">
+              <i data-feather="search" class="w-3.5 h-3.5"></i>
+              <span>Consultar</span>
+            </button>
+          </div>
+          <div id="cnpj-feedback" class="hidden text-[11px] font-medium pt-0.5"></div>
+        </div>
+
+        <!-- Razão Social e Nome Fantasia -->
+        <div class="space-y-3">
+          <div>
+            <label class="block text-xs font-semibold text-slate-700 mb-1">Razão Social *</label>
+            <input type="text" id="nova-emp-razao" required placeholder="Ex: CONDOMINAL ENGENHARIA LTDA"
+              class="w-full px-3.5 py-2.5 bg-[#fbfbfd] border border-[#e5e5ea] rounded-xl text-xs text-[#1d1d1f] focus:outline-none focus:ring-2 focus:ring-[#0071e3]">
+          </div>
+
+          <div>
+            <label class="block text-xs font-semibold text-slate-700 mb-1">Nome Fantasia (Como a empresa é conhecida)</label>
+            <input type="text" id="nova-emp-fantasia" placeholder="Ex: Condominal Engenharia"
+              class="w-full px-3.5 py-2.5 bg-[#fbfbfd] border border-[#e5e5ea] rounded-xl text-xs text-[#1d1d1f] focus:outline-none focus:ring-2 focus:ring-[#0071e3]">
+          </div>
+        </div>
+
+        <!-- Contatos & Responsável -->
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <label class="block text-xs font-semibold text-slate-700 mb-1">Telefone / WhatsApp de Contato</label>
+            <input type="text" id="nova-emp-whatsapp" placeholder="Ex: 31988887777"
+              class="w-full px-3.5 py-2.5 bg-[#fbfbfd] border border-[#e5e5ea] rounded-xl text-xs text-[#1d1d1f] focus:outline-none focus:ring-2 focus:ring-[#0071e3] font-mono">
+          </div>
+
+          <div>
+            <label class="block text-xs font-semibold text-slate-700 mb-1">E-mail Corporativo</label>
+            <input type="email" id="nova-emp-email" placeholder="contato@empresa.com.br"
+              class="w-full px-3.5 py-2.5 bg-[#fbfbfd] border border-[#e5e5ea] rounded-xl text-xs text-[#1d1d1f] focus:outline-none focus:ring-2 focus:ring-[#0071e3]">
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <label class="block text-xs font-semibold text-slate-700 mb-1">Responsável / Contato RH</label>
+            <input type="text" id="nova-emp-rh" placeholder="Ex: Mariana Silva"
+              class="w-full px-3.5 py-2.5 bg-[#fbfbfd] border border-[#e5e5ea] rounded-xl text-xs text-[#1d1d1f] focus:outline-none focus:ring-2 focus:ring-[#0071e3]">
+          </div>
+
+          <div>
+            <label class="block text-xs font-semibold text-slate-700 mb-1">Grau de Risco (NR-04)</label>
+            <select id="nova-emp-grau"
+              class="w-full px-3.5 py-2.5 bg-[#fbfbfd] border border-[#e5e5ea] rounded-xl text-xs text-[#1d1d1f] focus:outline-none focus:ring-2 focus:ring-[#0071e3]">
+              <option value="1">Grau 1 (Risco Muito Baixo)</option>
+              <option value="2">Grau 2 (Risco Baixo)</option>
+              <option value="3">Grau 3 (Risco Médio / Obras)</option>
+              <option value="4">Grau 4 (Risco Alto / Indústrias)</option>
+            </select>
+          </div>
+        </div>
+
+        <!-- Seção: Laudos Iniciais (Opcional) -->
+        <div class="p-3.5 bg-slate-50 border border-[#e5e5ea] rounded-2xl space-y-2.5">
+          <span class="text-xs font-bold text-[#1d1d1f] flex items-center gap-1.5">
+            <i data-feather="file-text" class="w-3.5 h-3.5 text-blue-500"></i> Laudos Vigentes Iniciais (Opcional)
+          </span>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label class="block text-[11px] text-[#86868b] mb-1">Vencimento do PGR</label>
+              <input type="date" id="nova-emp-pgr-venc"
+                class="w-full px-3 py-2 bg-white border border-[#e5e5ea] rounded-xl text-xs text-[#1d1d1f] focus:outline-none focus:ring-2 focus:ring-[#0071e3]">
+            </div>
+            <div>
+              <label class="block text-[11px] text-[#86868b] mb-1">Vencimento do PCMSO</label>
+              <input type="date" id="nova-emp-pcmso-venc"
+                class="w-full px-3 py-2 bg-white border border-[#e5e5ea] rounded-xl text-xs text-[#1d1d1f] focus:outline-none focus:ring-2 focus:ring-[#0071e3]">
+            </div>
+          </div>
+        </div>
+
+        <!-- Checkbox: Liberar Acesso ao Portal RH -->
+        <div class="flex items-center gap-2.5 p-3 bg-emerald-50/60 border border-emerald-200/60 rounded-2xl">
+          <input type="checkbox" id="nova-emp-criar-acesso" checked
+            class="w-4 h-4 rounded text-[#0071e3] focus:ring-blue-500 cursor-pointer">
+          <label for="nova-emp-criar-acesso" class="text-xs font-medium text-emerald-900 cursor-pointer">
+            Criar acesso ao <b>Portal RH</b> automaticamente com senha padrão (<code>VitaCare@2026!</code>)
+          </label>
+        </div>
+
+        <div id="nova-emp-feedback" class="hidden p-3 rounded-xl text-xs"></div>
+
+        <!-- Ações do Rodapé -->
+        <div class="flex items-center justify-end gap-2 pt-3 border-t border-[#f2f2f7] shrink-0">
+          <button type="button" onclick="fecharModalNovaEmpresa()"
+            class="px-4 py-2 text-xs font-medium text-slate-600 hover:bg-[#ebebed] rounded-xl transition">
+            Cancelar
+          </button>
+          <button type="submit" id="btn-salvar-nova-empresa"
+            class="px-5 py-2 bg-[#0071e3] hover:bg-[#0077ed] text-white text-xs font-bold rounded-xl shadow-xs transition active:scale-95 flex items-center gap-1.5">
+            <i data-feather="check" class="w-4 h-4"></i>
+            <span>Cadastrar Empresa</span>
+          </button>
+        </div>
+      </form>
+
+    </div>
+  </div>
+
+  <!-- ========================================================================= -->
   <!-- MODAL: LIBERAR ACESSO AO PORTAL DO CLIENTE RH -->
   <!-- ========================================================================= -->
   <div id="modal-gerar-acesso-rh" class="fixed inset-0 z-[60] bg-slate-900/40 backdrop-blur-xl flex items-center justify-center p-3 hidden">
@@ -1816,6 +1963,13 @@
       </div>
 
       <div class="p-5 space-y-3">
+        <!-- Botão Ação Rápida: Cadastrar Nova Empresa com Este Número -->
+        <button type="button" onclick="abrirModalNovaEmpresa({ vincularConversaAtiva: true })" 
+          class="w-full py-2.5 px-3 bg-blue-50 hover:bg-blue-100 text-[#0071e3] font-bold text-xs rounded-xl border border-blue-200/60 transition flex items-center justify-center gap-2 shadow-2xs active:scale-[0.99]">
+          <i data-feather="plus-circle" class="w-4 h-4"></i>
+          <span>Cadastrar Nova Empresa com Este Número</span>
+        </button>
+
         <!-- Input de busca -->
         <div class="relative">
           <i data-feather="search" class="w-4 h-4 text-[#86868b] absolute left-3 top-1/2 -translate-y-1/2"></i>

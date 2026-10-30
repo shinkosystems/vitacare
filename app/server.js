@@ -980,6 +980,198 @@ app.get('/api/clientes', authMiddleware, async (req, res) => {
   }
 });
 
+// Proxy de Consulta Automática de CNPJ (BrasilAPI com User-Agent)
+app.get('/api/cnpj/:cnpj', authMiddleware, async (req, res) => {
+  const { cnpj } = req.params;
+  const cleanCnpj = (cnpj || '').replace(/\D/g, '');
+  if (cleanCnpj.length !== 14) {
+    return res.status(400).json({ error: 'CNPJ inválido (deve conter 14 dígitos)' });
+  }
+
+  try {
+    const response = await fetch(`https://brasilapi.com.br/api/cnpj/v1/${cleanCnpj}`, {
+      headers: {
+        'User-Agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36'
+      }
+    });
+
+    if (!response.ok) {
+      return res.status(response.status).json({ error: 'CNPJ não localizado na base da Receita Federal' });
+    }
+
+    const data = await response.json();
+    return res.json({
+      cnpj: data.cnpj,
+      razao_social: data.razao_social,
+      nome_fantasia: data.nome_fantasia || data.razao_social,
+      cnae_fiscal: data.cnae_fiscal,
+      cnae_fiscal_descricao: data.cnae_fiscal_descricao,
+      email: data.email,
+      telefone: data.ddd_telefone_1 || data.telefone,
+      municipio: data.municipio,
+      uf: data.uf,
+      logradouro: data.logradouro,
+      numero: data.numero,
+      cep: data.cep
+    });
+  } catch (err) {
+    console.error('[CNPJ Proxy Error]:', err.message);
+    return res.status(500).json({ error: 'Falha ao consultar CNPJ na Receita' });
+  }
+});
+
+// Cadastrar Nova Empresa Cliente
+app.post('/api/clientes', authMiddleware, async (req, res) => {
+  const {
+    razao_social,
+    nome_fantasia,
+    cnpj,
+    telefone_whatsapp,
+    email_contato,
+    responsavel_rh,
+    grau_risco = 1,
+    observacoes,
+    pgr_vencimento,
+    pcmso_vencimento,
+    conversa_id_origem,
+    criar_acesso_rh
+  } = req.body;
+
+  if (!razao_social || !razao_social.trim()) {
+    return res.status(400).json({ error: 'Razão Social é obrigatória' });
+  }
+  if (!cnpj || !cnpj.trim()) {
+    return res.status(400).json({ error: 'CNPJ é obrigatório' });
+  }
+
+  const cleanCnpj = cnpj.replace(/\D/g, '');
+  let cnpjFormatado = cnpj.trim();
+  if (cleanCnpj.length === 14) {
+    cnpjFormatado = cleanCnpj.replace(/^(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})$/, '$1.$2.$3/$4-$5');
+  }
+
+  try {
+    // Verifica se já existe CNPJ cadastrado
+    const cnpjCheck = await pool.query(
+      `SELECT id, razao_social FROM empresas_clientes 
+       WHERE regexp_replace(cnpj, '[^0-9]', '', 'g') = $1`,
+      [cleanCnpj]
+    );
+    if (cnpjCheck.rows.length > 0) {
+      return res.status(400).json({ 
+        error: `Já existe uma empresa cadastrada com este CNPJ: "${cnpjCheck.rows[0].razao_social}"` 
+      });
+    }
+
+    const insertRes = await pool.query(
+      `INSERT INTO empresas_clientes 
+       (razao_social, nome_fantasia, cnpj, telefone_whatsapp, email_contato, responsavel_rh, grau_risco, observacoes, status)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'ativo')
+       RETURNING *`,
+      [
+        razao_social.trim(),
+        (nome_fantasia || razao_social).trim(),
+        cnpjFormatado,
+        telefone_whatsapp ? telefone_whatsapp.trim() : null,
+        email_contato ? email_contato.trim() : null,
+        responsavel_rh ? responsavel_rh.trim() : null,
+        Math.min(Math.max(parseInt(grau_risco) || 1, 1), 4),
+        observacoes ? observacoes.trim() : null
+      ]
+    );
+
+    const novaEmpresa = insertRes.rows[0];
+
+    // Se informou PGR inicial
+    if (pgr_vencimento) {
+      const dtVenc = new Date(pgr_vencimento);
+      if (!isNaN(dtVenc.getTime())) {
+        const dtEmissao = new Date(dtVenc);
+        dtEmissao.setFullYear(dtEmissao.getFullYear() - 1);
+        const diffDays = Math.ceil((dtVenc - new Date()) / (1000 * 60 * 60 * 24));
+        let statusAlerta = 'normal';
+        if (diffDays < 0) statusAlerta = 'vencido';
+        else if (diffDays <= 15) statusAlerta = 'alerta_15d';
+        else if (diffDays <= 30) statusAlerta = 'alerta_30d';
+        else if (diffDays <= 60) statusAlerta = 'alerta_60d';
+
+        await pool.query(
+          `INSERT INTO vencimentos_documentos 
+           (empresa_id, tipo_documento, numero_laudo, data_emissao, data_vencimento, status_alerta)
+           VALUES ($1, 'PGR', $2, $3, $4, $5)`,
+          [
+            novaEmpresa.id,
+            `PGR_${(novaEmpresa.nome_fantasia || novaEmpresa.razao_social).replace(/[^a-zA-Z0-9]/g, '_')}.pdf`,
+            dtEmissao.toISOString().split('T')[0],
+            dtVenc.toISOString().split('T')[0],
+            statusAlerta
+          ]
+        );
+      }
+    }
+
+    // Se informou PCMSO inicial
+    if (pcmso_vencimento) {
+      const dtVenc = new Date(pcmso_vencimento);
+      if (!isNaN(dtVenc.getTime())) {
+        const dtEmissao = new Date(dtVenc);
+        dtEmissao.setFullYear(dtEmissao.getFullYear() - 1);
+        const diffDays = Math.ceil((dtVenc - new Date()) / (1000 * 60 * 60 * 24));
+        let statusAlerta = 'normal';
+        if (diffDays < 0) statusAlerta = 'vencido';
+        else if (diffDays <= 15) statusAlerta = 'alerta_15d';
+        else if (diffDays <= 30) statusAlerta = 'alerta_30d';
+        else if (diffDays <= 60) statusAlerta = 'alerta_60d';
+
+        await pool.query(
+          `INSERT INTO vencimentos_documentos 
+           (empresa_id, tipo_documento, numero_laudo, data_emissao, data_vencimento, status_alerta)
+           VALUES ($1, 'PCMSO', $2, $3, $4, $5)`,
+          [
+            novaEmpresa.id,
+            `PCMSO_${(novaEmpresa.nome_fantasia || novaEmpresa.razao_social).replace(/[^a-zA-Z0-9]/g, '_')}.pdf`,
+            dtEmissao.toISOString().split('T')[0],
+            dtVenc.toISOString().split('T')[0],
+            statusAlerta
+          ]
+        );
+      }
+    }
+
+    // Se originado de uma conversa do WhatsApp, amarra na hora!
+    if (conversa_id_origem) {
+      await pool.query('UPDATE conversas_whatsapp SET empresa_id = $1 WHERE id = $2', [novaEmpresa.id, conversa_id_origem]);
+    }
+
+    // Se marcou para criar acesso ao Portal RH
+    let acessoRH = null;
+    if (criar_acesso_rh && (email_contato || responsavel_rh)) {
+      const emailRH = (email_contato || `rh@${cleanCnpj}.com.br`).trim();
+      const salt = await bcrypt.genSalt(10);
+      const senhaPadrao = 'VitaCare@2026!';
+      const hash = await bcrypt.hash(senhaPadrao, salt);
+
+      await pool.query(
+        `INSERT INTO usuarios_empresas 
+         (empresa_id, nome, email, senha_hash, cargo_rh, telefone_whatsapp, ativo)
+         VALUES ($1, $2, $3, $4, 'Gestor RH', $5, TRUE)
+         ON CONFLICT (email) DO UPDATE SET senha_hash = $4, ativo = TRUE`,
+        [novaEmpresa.id, responsavel_rh || 'Gestor RH', emailRH, hash, telefone_whatsapp || null]
+      );
+      acessoRH = { email: emailRH, senha: senhaPadrao };
+    }
+
+    return res.status(201).json({
+      message: 'Empresa cliente cadastrada com sucesso!',
+      empresa: novaEmpresa,
+      acesso_rh: acessoRH
+    });
+  } catch (err) {
+    console.error('[Criar Empresa Error]:', err);
+    return res.status(500).json({ error: 'Erro ao cadastrar empresa cliente: ' + err.message });
+  }
+});
+
 // Detalhes Completos do Cliente (Laudos, Conversas WhatsApp, Colaboradores, Calendário)
 app.get('/api/clientes/:id', authMiddleware, async (req, res) => {
   const { id } = req.params;

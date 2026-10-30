@@ -2647,3 +2647,225 @@ function copiarTextoAcessoRH() {
     alert('Mensagem copiada para a área de transferência! Cole no WhatsApp do cliente.');
   }
 }
+
+// ==============================================================================
+// CADASTRO DE NOVA EMPRESA CLIENTE (COM CONSULTA CNPJ AUTOMÁTICA)
+// ==============================================================================
+let novaEmpresaContexto = {};
+
+function abrirModalNovaEmpresa(opts = {}) {
+  novaEmpresaContexto = opts || {};
+  const modal = document.getElementById('modal-nova-empresa');
+  if (!modal) return;
+
+  const form = document.getElementById('form-nova-empresa');
+  if (form) form.reset();
+
+  const feedbackCnpj = document.getElementById('cnpj-feedback');
+  if (feedbackCnpj) {
+    feedbackCnpj.className = 'hidden';
+    feedbackCnpj.textContent = '';
+  }
+
+  const feedbackGeral = document.getElementById('nova-emp-feedback');
+  if (feedbackGeral) {
+    feedbackGeral.className = 'hidden';
+    feedbackGeral.textContent = '';
+  }
+
+  // Se veio do chat do WhatsApp, pré-preenche o telefone/whatsapp
+  if (novaEmpresaContexto.vincularConversaAtiva && conversaAtivaId) {
+    const conversa = (typeof conversasCache !== 'undefined' ? conversasCache : []).find(c => c.id === conversaAtivaId);
+    if (conversa) {
+      const telefone = (conversa.chat_id || '').replace(/[^0-9]/g, '');
+      const inputZap = document.getElementById('nova-emp-whatsapp');
+      if (inputZap && telefone) inputZap.value = telefone;
+
+      const inputFantasia = document.getElementById('nova-emp-fantasia');
+      if (inputFantasia && conversa.nome_contato) {
+        inputFantasia.value = conversa.nome_contato;
+      }
+    }
+  }
+
+  modal.classList.remove('hidden');
+  const inputCnpj = document.getElementById('nova-emp-cnpj');
+  if (inputCnpj) inputCnpj.focus();
+  if (window.feather) feather.replace();
+}
+
+function fecharModalNovaEmpresa() {
+  const modal = document.getElementById('modal-nova-empresa');
+  if (modal) modal.classList.add('hidden');
+  novaEmpresaContexto = {};
+}
+
+async function consultarCNPJAutomatico() {
+  const inputCnpj = document.getElementById('nova-emp-cnpj');
+  const feedback = document.getElementById('cnpj-feedback');
+  const btnBuscar = document.getElementById('btn-buscar-cnpj');
+  if (!inputCnpj) return;
+
+  const rawCnpj = inputCnpj.value || '';
+  const cleanCnpj = rawCnpj.replace(/\D/g, '');
+
+  if (cleanCnpj.length !== 14) {
+    if (cleanCnpj.length > 0 && feedback) {
+      feedback.className = 'text-[11px] font-medium text-amber-600 block pt-0.5';
+      feedback.textContent = 'CNPJ incompleto (deve conter 14 dígitos numéricos).';
+    }
+    return;
+  }
+
+  if (btnBuscar) {
+    btnBuscar.disabled = true;
+    btnBuscar.innerHTML = '<span class="inline-block animate-spin mr-1">↻</span> Buscando...';
+  }
+  if (feedback) {
+    feedback.className = 'text-[11px] font-medium text-blue-600 block pt-0.5';
+    feedback.textContent = 'Consultando Receita Federal via BrasilAPI...';
+  }
+
+  try {
+    const res = await fetch(`${API_BASE}/api/cnpj/${cleanCnpj}`, {
+      headers: { 'Authorization': `Bearer ${token}` }
+    });
+
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || 'Falha ao consultar CNPJ');
+
+    // Preenche campos automaticamente
+    const inputRazao = document.getElementById('nova-emp-razao');
+    if (inputRazao && data.razao_social) inputRazao.value = data.razao_social;
+
+    const inputFantasia = document.getElementById('nova-emp-fantasia');
+    if (inputFantasia && (data.nome_fantasia || data.razao_social)) {
+      inputFantasia.value = data.nome_fantasia || data.razao_social;
+    }
+
+    const inputZap = document.getElementById('nova-emp-whatsapp');
+    if (inputZap && data.ddd_telefone_1 && !inputZap.value) {
+      inputZap.value = data.ddd_telefone_1.replace(/\D/g, '');
+    }
+
+    const inputEmail = document.getElementById('nova-emp-email');
+    if (inputEmail && data.email && !inputEmail.value) {
+      inputEmail.value = data.email.toLowerCase();
+    }
+
+    const selectGrau = document.getElementById('nova-emp-grau');
+    if (selectGrau && data.grau_risco_sugerido) {
+      selectGrau.value = String(data.grau_risco_sugerido);
+    }
+
+    if (feedback) {
+      feedback.className = 'text-[11px] font-bold text-emerald-600 block pt-0.5';
+      feedback.textContent = `✓ Dados da Receita Federal carregados com sucesso! (CNAE: ${data.cnae_fiscal || 'Geral'} - Grau ${data.grau_risco_sugerido || 1})`;
+    }
+  } catch (err) {
+    console.warn('Erro ao consultar CNPJ:', err.message);
+    if (feedback) {
+      feedback.className = 'text-[11px] font-medium text-amber-600 block pt-0.5';
+      feedback.textContent = `Aviso: ${err.message}. Você pode preencher os campos manualmente.`;
+    }
+  } finally {
+    if (btnBuscar) {
+      btnBuscar.disabled = false;
+      btnBuscar.innerHTML = '<i data-feather="search" class="w-3.5 h-3.5"></i><span>Consultar</span>';
+      if (window.feather) feather.replace();
+    }
+  }
+}
+
+async function salvarNovaEmpresa(e) {
+  if (e) e.preventDefault();
+
+  const cnpj = document.getElementById('nova-emp-cnpj').value.trim();
+  const razao_social = document.getElementById('nova-emp-razao').value.trim();
+  const nome_fantasia = document.getElementById('nova-emp-fantasia').value.trim();
+  const telefone_whatsapp = document.getElementById('nova-emp-whatsapp').value.trim();
+  const email_contato = document.getElementById('nova-emp-email').value.trim();
+  const responsavel_rh = document.getElementById('nova-emp-rh').value.trim();
+  const grau_risco = parseInt(document.getElementById('nova-emp-grau').value) || 1;
+  const pgr_vencimento = document.getElementById('nova-emp-pgr-venc').value || null;
+  const pcmso_vencimento = document.getElementById('nova-emp-pcmso-venc').value || null;
+  const criar_acesso_rh = document.getElementById('nova-emp-criar-acesso').checked;
+
+  const feedback = document.getElementById('nova-emp-feedback');
+  const btn = document.getElementById('btn-salvar-nova-empresa');
+
+  if (!razao_social || !cnpj) {
+    alert('Preencha os campos obrigatórios (CNPJ e Razão Social).');
+    return;
+  }
+
+  if (feedback) feedback.classList.add('hidden');
+  if (btn) {
+    btn.disabled = true;
+    btn.innerHTML = '<span class="inline-block animate-spin mr-1">↻</span> Salvando...';
+  }
+
+  try {
+    const payload = {
+      cnpj,
+      razao_social,
+      nome_fantasia,
+      telefone_whatsapp,
+      email_contato,
+      responsavel_rh,
+      grau_risco,
+      pgr_vencimento,
+      pcmso_vencimento,
+      criar_acesso_rh,
+      conversa_id_origem: novaEmpresaContexto.vincularConversaAtiva ? conversaAtivaId : null
+    };
+
+    const res = await fetch(`${API_BASE}/api/clientes`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': `Bearer ${token}`
+      },
+      body: JSON.stringify(payload)
+    });
+
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || 'Erro ao cadastrar empresa');
+
+    // Sucesso!
+    fecharModalNovaEmpresa();
+
+    // Se estava vinculando conversa
+    if (novaEmpresaContexto.vincularConversaAtiva) {
+      fecharModalVincularEmpresa();
+      carregarConversas();
+      if (conversaAtivaId) selecionarConversa(conversaAtivaId);
+    }
+
+    // Recarrega o catálogo de clientes
+    await carregarClientes();
+
+    // Exibe notificação de sucesso e abre tela de detalhes
+    if (data.empresa && data.empresa.id) {
+      abrirModalClienteDetalhes(data.empresa.id);
+    }
+
+    if (data.acesso_rh) {
+      alert(`Empresa "${data.empresa.razao_social}" cadastrada com sucesso!\n\n🔑 Acesso ao Portal RH gerado:\nLogin: ${data.acesso_rh.email}\nSenha: ${data.acesso_rh.senha}`);
+    } else {
+      alert(`Empresa "${data.empresa.razao_social}" cadastrada com sucesso!`);
+    }
+  } catch (err) {
+    console.error('Erro ao salvar nova empresa:', err);
+    if (feedback) {
+      feedback.className = 'p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-700 block';
+      feedback.textContent = err.message;
+    }
+  } finally {
+    if (btn) {
+      btn.disabled = false;
+      btn.innerHTML = '<i data-feather="check" class="w-4 h-4"></i><span>Cadastrar Empresa</span>';
+      if (window.feather) feather.replace();
+    }
+  }
+}
