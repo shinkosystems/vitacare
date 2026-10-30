@@ -8,6 +8,7 @@
 
 let token = localStorage.getItem('vitacare_token') || null;
 let usuario = JSON.parse(localStorage.getItem('vitacare_user') || 'null');
+const API_BASE = window.location.pathname.startsWith('/vitacare') ? '/vitacare' : '';
 let conversaAtivaId = null;
 let setorFiltro = 'todos';
 let kanbanSetorFiltro = 'todos';
@@ -62,16 +63,123 @@ function iniciarApp() {
   document.getElementById('login-view').classList.add('hidden');
   document.getElementById('app-view').classList.remove('hidden');
 
-  document.getElementById('header-user-nome').textContent = usuario.nome;
-  document.getElementById('header-user-email').textContent = usuario.email;
-  document.getElementById('header-user-setor').textContent = capitalizar(usuario.setor_padrao || 'Geral');
+  atualizarHeaderUsuario();
+  aplicarControleAcesso();
 
   // Carrega conversas imediatamente e agenda polling
   carregarConversas();
+  if (conversasPolling) clearInterval(conversasPolling);
   conversasPolling = setInterval(carregarConversas, 3500);
 
   // Inicializa ícones Feather
   if (window.feather) feather.replace();
+}
+
+function aplicarControleAcesso() {
+  const isAdmin = usuario && usuario.role === 'admin';
+  const setorPadrao = usuario ? usuario.setor_padrao : 'comercial';
+
+  // 1. Controle dos Botões de Gestão da Diretoria (WhatsApp e Admin)
+  const navBtnWaha = document.getElementById('nav-btn-waha');
+  if (navBtnWaha) {
+    if (isAdmin) {
+      navBtnWaha.classList.remove('hidden');
+    } else {
+      navBtnWaha.classList.add('hidden');
+    }
+  }
+
+  const navBtnAdmin = document.getElementById('nav-btn-admin');
+  if (navBtnAdmin) {
+    if (isAdmin) {
+      navBtnAdmin.classList.remove('hidden');
+    } else {
+      navBtnAdmin.classList.add('hidden');
+    }
+  }
+
+  // Mobile Bottom Tab Bar
+  const mobileBtnWaha = document.getElementById('mobile-nav-btn-waha');
+  if (mobileBtnWaha) {
+    if (isAdmin) {
+      mobileBtnWaha.classList.remove('hidden');
+    } else {
+      mobileBtnWaha.classList.add('hidden');
+    }
+  }
+
+  const mobileBtnAdmin = document.getElementById('mobile-nav-btn-admin');
+  if (mobileBtnAdmin) {
+    if (isAdmin) {
+      mobileBtnAdmin.classList.remove('hidden');
+    } else {
+      mobileBtnAdmin.classList.add('hidden');
+    }
+  }
+
+  // 2. Badge do Cabeçalho
+  const headerSetor = document.getElementById('header-user-setor');
+  if (headerSetor) {
+    if (isAdmin) {
+      headerSetor.textContent = 'Diretoria Executiva (Todas as Filas)';
+    } else {
+      headerSetor.textContent = `Fila Fixa: ${capitalizar(setorPadrao)}`;
+    }
+  }
+
+  // 3. Pílulas do Chat
+  const pillsChat = {
+    todos: document.getElementById('pill-setor-todos'),
+    comercial: document.getElementById('pill-setor-comercial'),
+    agendamento: document.getElementById('pill-setor-agendamento'),
+    tecnico: document.getElementById('pill-setor-tecnico')
+  };
+
+  // 4. Pílulas do Kanban
+  const pillsKanban = {
+    todos: document.getElementById('kfilter-todos'),
+    comercial: document.getElementById('kfilter-comercial'),
+    agendamento: document.getElementById('kfilter-agendamento'),
+    tecnico: document.getElementById('kfilter-tecnico')
+  };
+
+  if (isAdmin) {
+    Object.values(pillsChat).forEach(p => p && p.classList.remove('hidden'));
+    Object.values(pillsKanban).forEach(p => p && p.classList.remove('hidden'));
+    setorFiltro = 'todos';
+    kanbanSetorFiltro = 'todos';
+  } else {
+    // Esconde todas as pílulas exceto a do próprio setor
+    Object.entries(pillsChat).forEach(([k, p]) => {
+      if (!p) return;
+      if (k === setorPadrao) {
+        p.classList.remove('hidden');
+        p.className = 'px-2.5 py-1 rounded-lg bg-white text-[#0071e3] font-semibold shadow-xs shrink-0';
+      } else {
+        p.classList.add('hidden');
+      }
+    });
+
+    Object.entries(pillsKanban).forEach(([k, p]) => {
+      if (!p) return;
+      if (k === setorPadrao) {
+        p.classList.remove('hidden');
+        p.className = 'px-2.5 py-1 rounded-lg bg-white text-[#0071e3] font-semibold shadow-xs';
+      } else {
+        p.classList.add('hidden');
+      }
+    });
+
+    setorFiltro = setorPadrao;
+    kanbanSetorFiltro = setorPadrao;
+
+    // Trava seleção de setor no formulário de criação de demandas
+    const selSetor = document.getElementById('demanda-setor');
+    if (selSetor) {
+      selSetor.value = setorPadrao;
+      selSetor.disabled = true;
+    }
+  }
 }
 
 async function tratarSubmitLogin(e) {
@@ -86,7 +194,7 @@ async function tratarSubmitLogin(e) {
   submitBtn.innerHTML = '<span>Entrando...</span>';
 
   try {
-    const res = await fetch('/api/auth/login', {
+    const res = await fetch(`${API_BASE}/api/auth/login`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ email, senha }),
@@ -129,21 +237,64 @@ function realizarLogout() {
 function trocarAbaPrincipal(aba) {
   const btnChat = document.getElementById('nav-btn-chat');
   const btnKanban = document.getElementById('nav-btn-kanban');
+  const btnClientes = document.getElementById('nav-btn-clientes');
+  const btnAdmin = document.getElementById('nav-btn-admin');
   const secChat = document.getElementById('chat-section');
   const secKanban = document.getElementById('kanban-section');
+  const secClientes = document.getElementById('clientes-section');
+  const secAdmin = document.getElementById('admin-section');
+
+  // Mobile Bottom Tab Bar Buttons
+  const mBtnChat = document.getElementById('mobile-nav-btn-chat');
+  const mBtnKanban = document.getElementById('mobile-nav-btn-kanban');
+  const mBtnClientes = document.getElementById('mobile-nav-btn-clientes');
+  const mBtnWaha = document.getElementById('mobile-nav-btn-waha');
+  const mBtnAdmin = document.getElementById('mobile-nav-btn-admin');
+
+  // Reset classes dos botões desktop
+  [btnChat, btnKanban, btnClientes, btnAdmin].forEach(btn => {
+    if (btn) {
+      btn.className = 'px-4 py-2 rounded-xl text-xs font-medium text-[#86868b] hover:text-[#1d1d1f] hover:bg-white/50 transition-all flex items-center gap-2';
+    }
+  });
+
+  // Reset classes dos botões mobile
+  [mBtnChat, mBtnKanban, mBtnClientes, mBtnWaha, mBtnAdmin].forEach(btn => {
+    if (btn) {
+      btn.className = 'flex flex-col items-center justify-center py-1 px-2.5 rounded-xl text-[#86868b] font-medium transition-all';
+    }
+  });
+
+  // Oculta todas as seções
+  secChat.classList.add('hidden');
+  secKanban.classList.add('hidden');
+  if (secClientes) secClientes.classList.add('hidden');
+  if (secAdmin) secAdmin.classList.add('hidden');
 
   if (aba === 'chat') {
-    btnChat.className = 'px-3.5 py-1.5 rounded-lg text-xs font-medium transition flex items-center gap-2 bg-blue-600 text-white shadow-sm';
-    btnKanban.className = 'px-3.5 py-1.5 rounded-lg text-xs font-medium text-slate-400 hover:text-white transition flex items-center gap-2';
+    if (btnChat) btnChat.className = 'px-4 py-2 rounded-xl text-xs font-semibold transition-all flex items-center gap-2 bg-white text-[#1d1d1f] shadow-xs';
+    if (mBtnChat) mBtnChat.className = 'flex flex-col items-center justify-center py-1 px-2.5 rounded-xl text-[#0071e3] font-bold transition-all';
     secChat.classList.remove('hidden');
-    secKanban.classList.add('hidden');
     carregarConversas();
-  } else {
-    btnKanban.className = 'px-3.5 py-1.5 rounded-lg text-xs font-medium transition flex items-center gap-2 bg-blue-600 text-white shadow-sm';
-    btnChat.className = 'px-3.5 py-1.5 rounded-lg text-xs font-medium text-slate-400 hover:text-white transition flex items-center gap-2';
+  } else if (aba === 'kanban') {
+    if (btnKanban) btnKanban.className = 'px-4 py-2 rounded-xl text-xs font-semibold transition-all flex items-center gap-2 bg-white text-[#1d1d1f] shadow-xs';
+    if (mBtnKanban) mBtnKanban.className = 'flex flex-col items-center justify-center py-1 px-2.5 rounded-xl text-[#0071e3] font-bold transition-all';
     secKanban.classList.remove('hidden');
-    secChat.classList.add('hidden');
     carregarKanban();
+  } else if (aba === 'clientes') {
+    if (btnClientes) btnClientes.className = 'px-4 py-2 rounded-xl text-xs font-semibold transition-all flex items-center gap-2 bg-white text-[#1d1d1f] shadow-xs';
+    if (mBtnClientes) mBtnClientes.className = 'flex flex-col items-center justify-center py-1 px-2.5 rounded-xl text-[#0071e3] font-bold transition-all';
+    if (secClientes) secClientes.classList.remove('hidden');
+    carregarClientes();
+  } else if (aba === 'admin') {
+    if (usuario && usuario.role !== 'admin') {
+      alert('Acesso restrito à Diretoria Executiva');
+      return trocarAbaPrincipal('chat');
+    }
+    if (btnAdmin) btnAdmin.className = 'px-4 py-2 rounded-xl text-xs font-semibold transition-all flex items-center gap-2 bg-white text-amber-800 shadow-xs';
+    if (mBtnAdmin) mBtnAdmin.className = 'flex flex-col items-center justify-center py-1 px-2.5 rounded-xl text-amber-600 font-bold transition-all';
+    if (secAdmin) secAdmin.classList.remove('hidden');
+    carregarDashboardAdmin();
   }
 
   if (window.feather) feather.replace();
@@ -153,14 +304,17 @@ function trocarAbaPrincipal(aba) {
 // CONVERSAS & CHAT
 // ------------------------------------------------------------------------------
 function filtrarSetor(setor) {
+  if (usuario && usuario.role !== 'admin') {
+    setor = usuario.setor_padrao || 'comercial';
+  }
   setorFiltro = setor;
   ['todos', 'comercial', 'agendamento', 'tecnico'].forEach(s => {
     const el = document.getElementById(`pill-setor-${s}`);
     if (el) {
       if (s === setor) {
-        el.className = 'px-2.5 py-1 rounded-md bg-blue-600 text-white shrink-0 font-semibold';
+        el.className = 'px-2.5 py-1 rounded-lg bg-white text-[#1d1d1f] font-semibold shadow-xs shrink-0 transition-all';
       } else {
-        el.className = 'px-2.5 py-1 rounded-md bg-slate-800 text-slate-300 hover:bg-slate-700 shrink-0';
+        el.className = 'px-2.5 py-1 rounded-lg text-[#86868b] hover:text-[#1d1d1f] shrink-0 transition-all';
       }
     }
   });
@@ -176,7 +330,7 @@ async function carregarConversas() {
   if (!token) return;
 
   const busca = document.getElementById('filtro-busca')?.value || '';
-  const url = `/api/conversas?setor=${setorFiltro}&busca=${encodeURIComponent(busca)}`;
+  const url = `${API_BASE}/api/conversas?setor=${setorFiltro}&busca=${encodeURIComponent(busca)}`;
 
   try {
     const res = await fetch(url, {
@@ -201,7 +355,7 @@ function renderizarListaConversas(conversas) {
 
   if (conversas.length === 0) {
     container.innerHTML = `
-      <div class="p-8 text-center text-xs text-slate-500">
+      <div class="p-8 text-center text-xs text-[#86868b]">
         Nenhum atendimento encontrado neste filtro.
       </div>
     `;
@@ -210,37 +364,47 @@ function renderizarListaConversas(conversas) {
 
   let html = '';
   conversas.forEach(c => {
-    const ativo = c.id === conversaAtivaId ? 'bg-slate-800/90 border-l-4 border-cyan-400' : 'hover:bg-slate-800/40 border-l-4 border-transparent';
+    const isAtivo = c.id === conversaAtivaId;
+    const itemClass = isAtivo 
+      ? 'bg-white shadow-xs border-[#e5e5ea] ring-1 ring-black/5' 
+      : 'bg-transparent hover:bg-white/60 border-transparent';
     const iniciais = extrairIniciais(c.nome_contato || c.chat_id);
     const hora = formatarHora(c.ultima_mensagem_at);
     const naoLidas = parseInt(c.nao_lidas || 0, 10);
 
-    let corSetor = 'text-cyan-400 bg-cyan-950/60 border-cyan-800/40';
-    if (c.setor_atual === 'agendamento') corSetor = 'text-blue-400 bg-blue-950/60 border-blue-800/40';
-    if (c.setor_atual === 'tecnico') corSetor = 'text-emerald-400 bg-emerald-950/60 border-emerald-800/40';
+    let corSetor = 'text-[#0071e3] bg-blue-50 border-blue-200/60';
+    let corAvatar = 'bg-blue-50 text-[#0071e3] border-blue-200/60';
+    if (c.setor_atual === 'agendamento') {
+      corSetor = 'text-sky-700 bg-sky-50 border-sky-200/60';
+      corAvatar = 'bg-sky-50 text-sky-700 border-sky-200/60';
+    }
+    if (c.setor_atual === 'tecnico') {
+      corSetor = 'text-purple-700 bg-purple-50 border-purple-200/60';
+      corAvatar = 'bg-purple-50 text-purple-700 border-purple-200/60';
+    }
 
     html += `
       <div onclick="selecionarConversa('${c.id}')" 
-        class="p-3.5 cursor-pointer transition flex items-start gap-3 ${ativo}">
-        <div class="w-10 h-10 rounded-xl bg-slate-800 border border-slate-700 flex items-center justify-center font-bold text-xs text-slate-200 shrink-0">
+        class="p-3 my-1 mx-1.5 rounded-2xl cursor-pointer transition-all border flex items-start gap-3 ${itemClass}">
+        <div class="w-10 h-10 rounded-2xl ${corAvatar} border flex items-center justify-center font-bold text-xs shrink-0 shadow-xs">
           ${iniciais}
         </div>
         <div class="flex-1 min-w-0">
-          <div class="flex items-center justify-between mb-1">
-            <h4 class="text-xs font-bold text-white truncate">${c.nome_contato || c.chat_id}</h4>
-            <span class="text-[10px] text-slate-500 shrink-0">${hora}</span>
+          <div class="flex items-center justify-between mb-0.5">
+            <h4 class="text-xs font-semibold text-[#1d1d1f] truncate">${c.nome_contato || c.chat_id}</h4>
+            <span class="text-[10px] text-[#86868b] shrink-0 font-medium">${hora}</span>
           </div>
           <div class="flex items-center justify-between">
-            <p class="text-[11px] text-slate-400 truncate max-w-[180px]">
+            <p class="text-[11px] text-[#86868b] truncate max-w-[170px]">
               ${c.ultima_mensagem_preview || 'Nova conversa iniciada'}
             </p>
-            ${naoLidas > 0 ? `<span class="px-1.5 py-0.5 rounded-full bg-cyan-500 text-slate-950 text-[10px] font-bold">${naoLidas}</span>` : ''}
+            ${naoLidas > 0 ? `<span class="px-1.5 py-0.2 rounded-full bg-[#0071e3] text-white text-[10px] font-bold shadow-xs">${naoLidas}</span>` : ''}
           </div>
-          <div class="flex items-center gap-1.5 mt-2">
-            <span class="text-[9px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded border ${corSetor}">
+          <div class="flex items-center gap-1.5 mt-1.5">
+            <span class="text-[9px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded-full border ${corSetor}">
               ${c.setor_atual}
             </span>
-            ${c.nome_fantasia ? `<span class="text-[9px] text-slate-400 truncate max-w-[120px]">🏢 ${c.nome_fantasia}</span>` : ''}
+            ${c.nome_fantasia ? `<span class="text-[10px] text-slate-500 font-medium truncate max-w-[120px]">🏢 ${c.nome_fantasia}</span>` : ''}
           </div>
         </div>
       </div>
@@ -255,6 +419,32 @@ async function selecionarConversa(id) {
   document.getElementById('chat-empty-state').classList.add('hidden');
   document.getElementById('chat-active-state').classList.remove('hidden');
 
+  // Atualiza cabeçalho da conversa ativa
+  const conv = (conversasCache || []).find(c => c.id === id);
+  if (conv) {
+    const nomeEl = document.getElementById('active-chat-nome');
+    const telEl = document.getElementById('active-chat-telefone');
+    const empEl = document.getElementById('active-chat-empresa');
+    const setorEl = document.getElementById('active-chat-setor-badge');
+    const avatarEl = document.getElementById('active-chat-avatar');
+
+    if (nomeEl) nomeEl.textContent = conv.nome_contato || conv.chat_id;
+    if (telEl) telEl.textContent = (conv.chat_id || '').split('@')[0];
+    if (empEl) empEl.textContent = conv.nome_fantasia || conv.razao_social || 'Vincular Empresa';
+    if (setorEl) setorEl.textContent = capitalizar(conv.setor_atual || 'Comercial');
+    if (avatarEl) avatarEl.textContent = obterIniciais(conv.nome_contato || 'VT');
+  }
+
+  // Mobile: Alterna visualização Split-View (Esconde lista lateral e exibe o chat)
+  const sidebar = document.getElementById('chat-sidebar');
+  const chatContent = document.getElementById('chat-content');
+  if (sidebar && chatContent && window.innerWidth < 768) {
+    sidebar.classList.add('hidden');
+    sidebar.classList.remove('flex');
+    chatContent.classList.remove('hidden');
+    chatContent.classList.add('flex');
+  }
+
   // Polling de mensagens da conversa ativa
   if (mensagensPolling) clearInterval(mensagensPolling);
   await carregarMensagens(id);
@@ -262,13 +452,33 @@ async function selecionarConversa(id) {
 
   // Atualiza destaque visual na lista
   carregarConversas();
+  if (window.feather) feather.replace();
+}
+
+function fecharConversaMobile() {
+  conversaAtivaId = null;
+  if (mensagensPolling) clearInterval(mensagensPolling);
+
+  const sidebar = document.getElementById('chat-sidebar');
+  const chatContent = document.getElementById('chat-content');
+  if (sidebar && chatContent) {
+    sidebar.classList.remove('hidden');
+    sidebar.classList.add('flex');
+    chatContent.classList.add('hidden');
+    chatContent.classList.remove('flex');
+  }
+
+  document.getElementById('chat-empty-state').classList.remove('hidden');
+  document.getElementById('chat-active-state').classList.add('hidden');
+  carregarConversas();
+  if (window.feather) feather.replace();
 }
 
 async function carregarMensagens(conversaId) {
   if (!token || conversaId !== conversaAtivaId) return;
 
   try {
-    const res = await fetch(`/api/conversas/${conversaId}/mensagens`, {
+    const res = await fetch(`${API_BASE}/api/conversas/${conversaId}/mensagens`, {
       headers: { 'Authorization': `Bearer ${token}` }
     });
 
@@ -289,7 +499,7 @@ function renderizarMensagens(mensagens) {
 
   if (mensagens.length === 0) {
     container.innerHTML = `
-      <div class="text-center p-8 text-xs text-slate-500">
+      <div class="text-center p-8 text-xs text-[#86868b]">
         Nenhuma mensagem trocada ainda. Envie a primeira mensagem abaixo!
       </div>
     `;
@@ -305,10 +515,10 @@ function renderizarMensagens(mensagens) {
 
     html += `
       <div class="flex ${alignClass}">
-        <div class="max-w-[75%] rounded-2xl p-3 shadow-md ${bubbleClass}">
-          ${isOut && m.operador_nome ? `<div class="text-[10px] font-bold text-cyan-200 mb-0.5">${m.operador_nome}</div>` : ''}
+        <div class="max-w-[75%] rounded-2xl p-3 shadow-xs ${bubbleClass}">
+          ${isOut && m.operador_nome ? `<div class="text-[10px] font-semibold text-white/80 mb-0.5">${m.operador_nome}</div>` : ''}
           <div class="text-xs leading-relaxed whitespace-pre-wrap">${escapeHTML(m.conteudo)}</div>
-          <div class="text-[9px] mt-1 text-right opacity-70 flex items-center justify-end gap-1">
+          <div class="text-[9px] mt-1 text-right opacity-70 flex items-center justify-end gap-1 font-medium">
             <span>${hora}</span>
             ${isOut ? '<i data-feather="check" class="w-2.5 h-2.5"></i>' : ''}
           </div>
@@ -343,7 +553,7 @@ async function tratarEnvioMensagem(e) {
   input.value = '';
 
   try {
-    const res = await fetch(`/api/conversas/${conversaAtivaId}/mensagens`, {
+    const res = await fetch(`${API_BASE}/api/conversas/${conversaAtivaId}/mensagens`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -380,7 +590,7 @@ async function tratarSubmitTransferir(e) {
   const novoSetor = document.getElementById('select-novo-setor').value;
 
   try {
-    const res = await fetch(`/api/conversas/${conversaAtivaId}`, {
+    const res = await fetch(`${API_BASE}/api/conversas/${conversaAtivaId}`, {
       method: 'PATCH',
       headers: {
         'Content-Type': 'application/json',
@@ -402,14 +612,27 @@ async function tratarSubmitTransferir(e) {
 // KANBAN & DEMANDAS
 // ------------------------------------------------------------------------------
 function filtrarKanbanSetor(setor) {
+  if (usuario && usuario.role !== 'admin') {
+    setor = usuario.setor_padrao || 'comercial';
+  }
   kanbanSetorFiltro = setor;
   ['todos', 'comercial', 'agendamento', 'tecnico'].forEach(s => {
+    // Desktop
     const el = document.getElementById(`kfilter-${s}`);
     if (el) {
       if (s === setor) {
-        el.className = 'px-2.5 py-1 rounded bg-blue-600 text-white font-semibold';
+        el.className = 'px-3.5 py-1.5 rounded-xl bg-white text-[#1d1d1f] font-semibold text-xs shadow-xs transition-all';
       } else {
-        el.className = 'px-2.5 py-1 rounded bg-slate-800 text-slate-400 hover:text-white';
+        el.className = 'px-3.5 py-1.5 rounded-xl text-[#86868b] hover:text-[#1d1d1f] hover:bg-white/50 text-xs font-medium transition-all';
+      }
+    }
+    // Mobile
+    const elMobile = document.getElementById(`kfilter-mobile-${s}`);
+    if (elMobile) {
+      if (s === setor) {
+        elMobile.className = 'flex-1 py-1 px-2 rounded-lg bg-white text-[#1d1d1f] font-semibold text-[11px] shadow-xs text-center transition-all';
+      } else {
+        elMobile.className = 'flex-1 py-1 px-2 rounded-lg text-[#86868b] text-[11px] font-medium text-center transition-all';
       }
     }
   });
@@ -420,7 +643,7 @@ async function carregarKanban() {
   if (!token) return;
 
   try {
-    const res = await fetch(`/api/kanban?setor=${kanbanSetorFiltro}`, {
+    const res = await fetch(`${API_BASE}/api/kanban?setor=${kanbanSetorFiltro}`, {
       headers: { 'Authorization': `Bearer ${token}` }
     });
 
@@ -455,23 +678,42 @@ function renderizarKanban(demandas) {
     if (colunas[colName]) {
       contadores[colName]++;
 
-      let badgePrio = 'bg-slate-800 text-slate-300';
-      if (d.prioridade === 'alta') badgePrio = 'bg-amber-950 text-amber-400 border border-amber-800/40';
-      if (d.prioridade === 'urgente') badgePrio = 'bg-rose-950 text-rose-400 border border-rose-800/40';
+      let badgePrio = 'bg-[#f2f2f7] text-[#86868b] border border-[#e5e5ea]';
+      if (d.prioridade === 'media') badgePrio = 'bg-blue-50 text-[#0071e3] border border-blue-200/60';
+      if (d.prioridade === 'alta') badgePrio = 'bg-amber-50 text-amber-700 border border-amber-200/60';
+      if (d.prioridade === 'urgente') badgePrio = 'bg-rose-50 text-rose-700 border border-rose-200/60';
 
       const card = document.createElement('div');
-      card.className = 'p-3.5 bg-slate-900 border border-slate-800 rounded-xl shadow hover:border-slate-700 transition space-y-2';
+      card.draggable = true;
+      card.dataset.id = d.id;
+      card.ondragstart = (e) => iniciarDragCard(e, d.id);
+      card.ondragend = (e) => finalizarDragCard(e);
+      card.onclick = (e) => {
+        if (!e.target.closest('button')) {
+          abrirDetalhesDemanda(d.id);
+        }
+      };
+      card.className = 'p-3.5 bg-white border border-[#e5e5ea] rounded-xl shadow-xs hover:shadow-md hover:border-[#0071e3]/40 transition-all space-y-2 cursor-pointer group active:cursor-grabbing';
+      
+      const comentariosCount = d.total_comentarios ? parseInt(d.total_comentarios, 10) : 0;
+
       card.innerHTML = `
         <div class="flex items-start justify-between gap-2">
-          <h4 class="text-xs font-bold text-white leading-tight">${escapeHTML(d.titulo)}</h4>
-          <span class="text-[9px] uppercase font-bold px-1.5 py-0.5 rounded ${badgePrio}">${d.prioridade}</span>
+          <h4 class="text-xs font-semibold text-[#1d1d1f] group-hover:text-[#0071e3] transition-colors leading-tight line-clamp-2">${escapeHTML(d.titulo)}</h4>
+          <span class="text-[9px] uppercase font-bold px-2 py-0.5 rounded-full border ${badgePrio} shrink-0">${d.prioridade}</span>
         </div>
-        ${d.descricao ? `<p class="text-[11px] text-slate-400 line-clamp-2">${escapeHTML(d.descricao)}</p>` : ''}
-        <div class="flex items-center justify-between text-[10px] text-slate-500 pt-1 border-t border-slate-800/80">
-          <span>Setor: <strong class="text-slate-300 uppercase">${d.setor}</strong></span>
-          <div class="flex items-center gap-1">
-            ${colName !== 'triagem' ? `<button onclick="moverCardKanban('${d.id}', '${colunaAnterior(colName)}')" class="p-1 hover:text-cyan-400">◀</button>` : ''}
-            ${colName !== 'concluido' ? `<button onclick="moverCardKanban('${d.id}', '${colunaProxima(colName)}')" class="p-1 hover:text-cyan-400">▶</button>` : ''}
+        ${d.descricao ? `<p class="text-[11px] text-[#86868b] line-clamp-2 leading-relaxed">${escapeHTML(d.descricao)}</p>` : ''}
+        <div class="flex items-center justify-between text-[10px] text-[#86868b] pt-1.5 border-t border-[#f2f2f7]">
+          <div class="flex items-center gap-2">
+            <span>Setor: <strong class="text-slate-700 uppercase font-semibold">${d.setor}</strong></span>
+            ${d.responsavel_nome ? `<span class="text-slate-500">• ${escapeHTML(d.responsavel_nome.split(' ')[0])}</span>` : ''}
+          </div>
+          <div class="flex items-center gap-1.5">
+            <span title="Clique para ver detalhes e comentários" class="flex items-center gap-0.5 text-[#86868b] hover:text-[#0071e3]">
+              <i data-feather="message-square" class="w-3 h-3"></i>
+            </span>
+            ${colName !== 'triagem' ? `<button onclick="event.stopPropagation(); moverCardKanban('${d.id}', '${colunaAnterior(colName)}')" class="p-1 text-slate-400 hover:text-[#0071e3] transition" title="Mover para esquerda">◀</button>` : ''}
+            ${colName !== 'concluido' ? `<button onclick="event.stopPropagation(); moverCardKanban('${d.id}', '${colunaProxima(colName)}')" class="p-1 text-slate-400 hover:text-[#0071e3] transition" title="Mover para direita">▶</button>` : ''}
           </div>
         </div>
       `;
@@ -501,7 +743,7 @@ function colunaAnterior(atual) {
 
 async function moverCardKanban(id, novaColuna) {
   try {
-    const res = await fetch(`/api/kanban/${id}`, {
+    const res = await fetch(`${API_BASE}/api/kanban/${id}`, {
       method: 'PATCH',
       headers: {
         'Content-Type': 'application/json',
@@ -537,7 +779,7 @@ async function tratarSubmitDemanda(e) {
   const descricao = document.getElementById('demanda-descricao').value.trim();
 
   try {
-    const res = await fetch('/api/kanban', {
+    const res = await fetch(`${API_BASE}/api/kanban`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -579,6 +821,18 @@ function formatarHora(dateStr) {
   return d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
 }
 
+function formatarDataHora(dateStr) {
+  if (!dateStr) return '';
+  const d = new Date(dateStr);
+  if (isNaN(d.getTime())) return dateStr;
+  const dia = String(d.getDate()).padStart(2, '0');
+  const mes = String(d.getMonth() + 1).padStart(2, '0');
+  const ano = d.getFullYear();
+  const hora = String(d.getHours()).padStart(2, '0');
+  const min = String(d.getMinutes()).padStart(2, '0');
+  return dia + '/' + mes + '/' + ano + ' às ' + hora + ':' + min;
+}
+
 function capitalizar(str) {
   if (!str) return '';
   return str.charAt(0).toUpperCase() + str.slice(1);
@@ -592,4 +846,1572 @@ function escapeHTML(str) {
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;')
     .replace(/'/g, '&#039;');
+}
+
+// ==============================================================================
+// GESTÃO DE SESSÕES WHATSAPP & QR CODE (WAHA)
+// ==============================================================================
+let sessaoAtivaQr = null;
+
+async function abrirModalWaha() {
+  const modal = document.getElementById('modal-waha');
+  if (!modal) return;
+  modal.classList.remove('hidden');
+  feather.replace();
+  await carregarStatusSessoesWaha();
+}
+
+function fecharModalWaha() {
+  const modal = document.getElementById('modal-waha');
+  if (!modal) return;
+  modal.classList.add('hidden');
+  const viewer = document.getElementById('waha-qr-viewer');
+  if (viewer) viewer.classList.add('hidden');
+  sessaoAtivaQr = null;
+}
+
+async function carregarStatusSessoesWaha() {
+  if (!token) return;
+  try {
+    const res = await fetch(`${API_BASE}/api/waha/sessions`, {
+      headers: { 'Authorization': `Bearer ${token}` }
+    });
+    if (!res.ok) return;
+    const sessoes = await res.json();
+    
+    // Atualiza badges
+    ['sessao_comercial', 'sessao_agendamento', 'sessao_tecnico'].forEach(nomeSessao => {
+      const badge = document.getElementById(`badge-${nomeSessao}`);
+      if (!badge) return;
+      const s = Array.isArray(sessoes) ? sessoes.find(item => item.name === nomeSessao) : null;
+      const status = s ? s.status : 'DESCONHECIDO';
+      
+      badge.textContent = status;
+      badge.className = 'text-[10px] font-semibold px-2 py-0.5 rounded-full border';
+      if (status === 'WORKING' || status === 'CONNECTED') {
+        badge.classList.add('bg-emerald-50', 'text-emerald-700', 'border-emerald-200/60');
+      } else if (status === 'SCAN_QR_CODE' || status === 'STARTING') {
+        badge.classList.add('bg-amber-50', 'text-amber-700', 'border-amber-200/60');
+      } else {
+        badge.classList.add('bg-rose-50', 'text-rose-700', 'border-rose-200/60');
+      }
+    });
+  } catch (err) {
+    console.error('Erro ao consultar status WAHA:', err);
+  }
+}
+
+async function verQrCodeWaha(sessao, titulo) {
+  sessaoAtivaQr = sessao;
+  const viewer = document.getElementById('waha-qr-viewer');
+  const title = document.getElementById('waha-qr-title');
+  const img = document.getElementById('waha-qr-img');
+  
+  if (!viewer || !img) return;
+  viewer.classList.remove('hidden');
+  title.textContent = `Aguardando Leitura — ${titulo}`;
+  img.src = '';
+  img.alt = 'Carregando QR Code...';
+
+  await atualizarQrCodeAtivo();
+}
+
+async function atualizarQrCodeAtivo() {
+  if (!sessaoAtivaQr || !token) return;
+  const img = document.getElementById('waha-qr-img');
+  if (!img) return;
+
+  try {
+    const res = await fetch(`${API_BASE}/api/waha/sessions/${sessaoAtivaQr}/qr?t=${Date.now()}`, {
+      headers: { 'Authorization': `Bearer ${token}` }
+    });
+
+    if (!res.ok) {
+      alert('Sessão conectada ou QR Code temporariamente indisponível. Tente reiniciar a linha.');
+      await carregarStatusSessoesWaha();
+      return;
+    }
+
+    const blob = await res.blob();
+    img.src = URL.createObjectURL(blob);
+    await carregarStatusSessoesWaha();
+  } catch (err) {
+    console.error('Erro ao carregar QR Code:', err);
+  }
+}
+
+async function reiniciarSessaoWaha(sessao) {
+  if (!confirm(`Deseja reiniciar a sessão ${sessao}? O QR Code será renovado.`)) return;
+  try {
+    const res = await fetch(`${API_BASE}/api/waha/sessions/${sessao}/start`, {
+      method: 'POST',
+      headers: {
+        'Authorization': `Bearer ${token}`,
+        'Content-Type': 'application/json'
+      }
+    });
+    if (res.ok) {
+      alert(`Sessão ${sessao} reiniciada com sucesso! Clique em 'Ver QR Code' para parear.`);
+      await carregarStatusSessoesWaha();
+      if (sessaoAtivaQr === sessao) {
+        await atualizarQrCodeAtivo();
+      }
+    }
+  } catch (err) {
+    console.error('Erro ao reiniciar sessão:', err);
+  }
+}
+
+
+// ------------------------------------------------------------------------------
+// FUNÇÕES DE PERFIL DO OPERADOR (FOTO, NOME, SENHA)
+// ------------------------------------------------------------------------------
+let fotoPerfilBase64Temp = null;
+
+function atualizarHeaderUsuario() {
+  if (!usuario) return;
+  const nomeEl = document.getElementById('header-user-nome');
+  const emailEl = document.getElementById('header-user-email');
+  const avatarEl = document.getElementById('header-user-avatar');
+
+  if (nomeEl) nomeEl.textContent = usuario.nome;
+  if (emailEl) emailEl.textContent = `${usuario.email} • ${usuario.role === 'admin' ? 'Diretoria' : capitalizar(usuario.setor_padrao)}`;
+
+  if (avatarEl) {
+    if (usuario.avatar_url) {
+      avatarEl.innerHTML = `<img src="${usuario.avatar_url}" alt="${escapeHTML(usuario.nome)}" class="w-full h-full object-cover">`;
+    } else {
+      const iniciais = obterIniciais(usuario.nome);
+      avatarEl.innerHTML = `<span id="header-user-iniciais">${iniciais}</span>`;
+    }
+  }
+}
+
+function obterIniciais(nome) {
+  if (!nome) return 'VC';
+  const partes = nome.trim().split(' ');
+  if (partes.length === 1) return partes[0].substring(0, 2).toUpperCase();
+  return (partes[0][0] + partes[partes.length - 1][0]).toUpperCase();
+}
+
+function abrirModalPerfil() {
+  if (!usuario) return;
+  fotoPerfilBase64Temp = usuario.avatar_url || null;
+
+  document.getElementById('perfil-nome').value = usuario.nome || '';
+  document.getElementById('perfil-email').value = usuario.email || '';
+  document.getElementById('perfil-whatsapp').value = usuario.whatsapp || '';
+  document.getElementById('perfil-role-badge').textContent = usuario.role === 'admin' ? 'Administrador Geral' : capitalizar(usuario.role || 'operador');
+  document.getElementById('perfil-setor-badge').textContent = capitalizar(usuario.setor_padrao || 'comercial');
+
+  // Preview do Avatar
+  const previewEl = document.getElementById('perfil-avatar-preview');
+  if (fotoPerfilBase64Temp) {
+    previewEl.innerHTML = `<img src="${fotoPerfilBase64Temp}" class="w-full h-full object-cover">`;
+  } else {
+    previewEl.innerHTML = `<span id="perfil-avatar-iniciais">${obterIniciais(usuario.nome)}</span>`;
+  }
+
+  // Limpa campos de senha
+  document.getElementById('perfil-senha-atual').value = '';
+  document.getElementById('perfil-nova-senha').value = '';
+  document.getElementById('perfil-senha-box').classList.add('hidden');
+
+  document.getElementById('modal-perfil').classList.remove('hidden');
+  if (window.feather) feather.replace();
+}
+
+function fecharModalPerfil() {
+  document.getElementById('modal-perfil').classList.add('hidden');
+  fotoPerfilBase64Temp = null;
+}
+
+function processarFotoPerfil(e) {
+  const file = e.target.files[0];
+  if (!file) return;
+
+  if (file.size > 5 * 1024 * 1024) {
+    alert('A foto deve ter no máximo 5MB');
+    return;
+  }
+
+  const reader = new FileReader();
+  reader.onload = (event) => {
+    fotoPerfilBase64Temp = event.target.result;
+    const previewEl = document.getElementById('perfil-avatar-preview');
+    previewEl.innerHTML = `<img src="${fotoPerfilBase64Temp}" class="w-full h-full object-cover">`;
+  };
+  reader.readAsDataURL(file);
+}
+
+function removerFotoPerfil() {
+  fotoPerfilBase64Temp = '';
+  const previewEl = document.getElementById('perfil-avatar-preview');
+  previewEl.innerHTML = `<span id="perfil-avatar-iniciais">${obterIniciais(usuario.nome)}</span>`;
+  const fileInput = document.getElementById('perfil-foto-input');
+  if (fileInput) fileInput.value = '';
+}
+
+async function salvarPerfil(e) {
+  e.preventDefault();
+
+  const nome = document.getElementById('perfil-nome').value.trim();
+  const whatsapp = document.getElementById('perfil-whatsapp').value.trim();
+  const senhaAtual = document.getElementById('perfil-senha-atual').value;
+  const novaSenha = document.getElementById('perfil-nova-senha').value;
+
+  const payload = {
+    nome,
+    whatsapp,
+    avatar_url: fotoPerfilBase64Temp,
+  };
+
+  if (novaSenha) {
+    if (!senhaAtual) {
+      alert('Informe sua senha atual para definir uma nova senha.');
+      return;
+    }
+    payload.senha_atual = senhaAtual;
+    payload.nova_senha = novaSenha;
+  }
+
+  try {
+    const res = await fetch(`${API_BASE}/api/perfil`, {
+      method: 'PUT',
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': `Bearer ${token}`
+      },
+      body: JSON.stringify(payload)
+    });
+
+    const data = await res.json();
+    if (!res.ok) {
+      alert(data.error || 'Erro ao atualizar perfil');
+      return;
+    }
+
+    // Atualiza estado local
+    usuario = { ...usuario, ...data.operador };
+    localStorage.setItem('vitacare_user', JSON.stringify(usuario));
+    atualizarHeaderUsuario();
+    fecharModalPerfil();
+    alert('Perfil atualizado com sucesso!');
+  } catch (err) {
+    console.error('Erro ao salvar perfil:', err);
+    alert('Erro de conexão ao salvar perfil');
+  }
+}
+
+// ------------------------------------------------------------------------------
+// DRAG & DROP NATIVO NO QUADRO KANBAN
+// ------------------------------------------------------------------------------
+let cardSendoArrastadoId = null;
+
+function iniciarDragCard(e, cardId) {
+  cardSendoArrastadoId = cardId;
+  e.dataTransfer.setData('text/plain', cardId);
+  e.dataTransfer.effectAllowed = 'move';
+  e.currentTarget.classList.add('opacity-50');
+}
+
+function finalizarDragCard(e) {
+  e.currentTarget.classList.remove('opacity-50');
+  ['triagem', 'em_agendamento', 'aguardando_exame', 'concluido'].forEach(col => {
+    const el = document.getElementById(`coluna-${col}`);
+    if (el) el.classList.remove('bg-blue-50/40', 'ring-2', 'ring-blue-500/30');
+  });
+}
+
+function permitirDrop(e) {
+  e.preventDefault();
+  e.dataTransfer.dropEffect = 'move';
+  const targetCol = e.currentTarget;
+  targetCol.classList.add('bg-blue-50/40', 'ring-2', 'ring-blue-500/30');
+}
+
+function sairDrop(e) {
+  e.currentTarget.classList.remove('bg-blue-50/40', 'ring-2', 'ring-blue-500/30');
+}
+
+async function executarDropCard(e, novaColuna) {
+  e.preventDefault();
+  e.currentTarget.classList.remove('bg-blue-50/40', 'ring-2', 'ring-blue-500/30');
+  const cardId = cardSendoArrastadoId || e.dataTransfer.getData('text/plain');
+  if (cardId) {
+    await moverCardKanban(cardId, novaColuna);
+  }
+  cardSendoArrastadoId = null;
+}
+
+// ------------------------------------------------------------------------------
+// MODAL DE DETALHES DA DEMANDA & COMENTÁRIOS COM TIMELINE
+// ------------------------------------------------------------------------------
+let demandaAbertaId = null;
+
+async function abrirDetalhesDemanda(id) {
+  demandaAbertaId = id;
+  const modal = document.getElementById('modal-detalhes-demanda');
+  modal.classList.remove('hidden');
+
+  document.getElementById('detalhe-demanda-id').value = id;
+  document.getElementById('detalhe-titulo-display').textContent = 'Carregando Demanda...';
+  document.getElementById('detalhe-comentarios-lista').innerHTML = '<div class="text-center py-6 text-xs text-[#86868b]">Carregando comentários...</div>';
+
+  try {
+    // 1. Carregar lista de operadores para o select de responsável
+    const opRes = await fetch(`${API_BASE}/api/operadores`, {
+      headers: { 'Authorization': `Bearer ${token}` }
+    });
+    if (opRes.ok) {
+      const operadores = await opRes.json();
+      const selectResp = document.getElementById('detalhe-responsavel');
+      selectResp.innerHTML = '<option value="">Não atribuído</option>' + 
+        operadores.map(o => `<option value="${o.id}">${escapeHTML(o.nome)} (${capitalizar(o.setor_padrao)})</option>`).join('');
+    }
+
+    // 2. Carregar dados completos da demanda e comentários
+    const res = await fetch(`${API_BASE}/api/kanban/${id}`, {
+      headers: { 'Authorization': `Bearer ${token}` }
+    });
+
+    if (!res.ok) {
+      const err = await res.json();
+      alert(err.error || 'Erro ao carregar detalhes da demanda');
+      fecharModalDetalhesDemanda();
+      return;
+    }
+
+    const { demanda, comentarios } = await res.json();
+
+    // Preenche cabeçalho
+    document.getElementById('detalhe-titulo-display').textContent = demanda.titulo;
+    document.getElementById('detalhe-data-criacao').innerHTML = `<i data-feather="clock" class="w-3 h-3 text-[#86868b]"></i> Criado em ${formatarDataHora(demanda.created_at)}`;
+    
+    const badgeCol = document.getElementById('detalhe-coluna-badge');
+    badgeCol.textContent = nomeAmigavelColuna(demanda.status_coluna);
+    if (demanda.status_coluna === 'triagem') {
+      badgeCol.className = 'px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-amber-50 text-amber-800 border border-amber-200/80 shadow-2xs';
+    } else if (demanda.status_coluna === 'em_agendamento') {
+      badgeCol.className = 'px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-blue-50 text-[#0071e3] border border-blue-200/80 shadow-2xs';
+    } else if (demanda.status_coluna === 'aguardando_exame') {
+      badgeCol.className = 'px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-indigo-50 text-indigo-700 border border-indigo-200/80 shadow-2xs';
+    } else if (demanda.status_coluna === 'concluido') {
+      badgeCol.className = 'px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-50 text-emerald-800 border border-emerald-200/80 shadow-2xs';
+    }
+
+    const badgePrio = document.getElementById('detalhe-prioridade-badge');
+    badgePrio.textContent = demanda.prioridade.toUpperCase();
+    if (demanda.prioridade === 'urgente') {
+      badgePrio.className = 'px-2.5 py-0.5 rounded-full text-[11px] font-bold uppercase bg-rose-50 text-rose-700 border border-rose-200/80 shadow-2xs';
+    } else if (demanda.prioridade === 'alta') {
+      badgePrio.className = 'px-2.5 py-0.5 rounded-full text-[11px] font-bold uppercase bg-amber-50 text-amber-800 border border-amber-200/80 shadow-2xs';
+    } else if (demanda.prioridade === 'baixa') {
+      badgePrio.className = 'px-2.5 py-0.5 rounded-full text-[11px] font-semibold uppercase bg-slate-100 text-slate-700 border border-slate-200 shadow-2xs';
+    } else {
+      badgePrio.className = 'px-2.5 py-0.5 rounded-full text-[11px] font-semibold uppercase bg-blue-50 text-[#0071e3] border border-blue-200/80 shadow-2xs';
+    }
+
+    // Preenche campos do formulário
+    document.getElementById('detalhe-titulo').value = demanda.titulo || '';
+    document.getElementById('detalhe-descricao').value = demanda.descricao || '';
+    document.getElementById('detalhe-coluna').value = demanda.status_coluna || 'triagem';
+    document.getElementById('detalhe-prioridade').value = demanda.prioridade || 'media';
+    document.getElementById('detalhe-setor').value = demanda.setor || 'comercial';
+    document.getElementById('detalhe-responsavel').value = demanda.responsavel_id || '';
+    
+    if (demanda.prazo_limite) {
+      document.getElementById('detalhe-prazo').value = demanda.prazo_limite.split('T')[0];
+    } else {
+      document.getElementById('detalhe-prazo').value = '';
+    }
+
+    // RLS: Se operador não for admin, setor fica travado
+    const selSetor = document.getElementById('detalhe-setor');
+    if (usuario && usuario.role !== 'admin') {
+      selSetor.disabled = true;
+    } else {
+      selSetor.disabled = false;
+    }
+
+    // Empresa associada
+    const empresaBox = document.getElementById('detalhe-empresa-box');
+    if (demanda.empresa_nome) {
+      empresaBox.classList.remove('hidden');
+      document.getElementById('detalhe-empresa-nome').textContent = demanda.empresa_nome;
+      document.getElementById('detalhe-empresa-cnpj').textContent = demanda.empresa_cnpj ? `CNPJ: ${demanda.empresa_cnpj}` : '';
+    } else {
+      empresaBox.classList.add('hidden');
+    }
+
+    // Renderiza Comentários
+    renderizarComentariosDemanda(comentarios);
+
+  } catch (err) {
+    console.error('Erro ao abrir demanda:', err);
+    alert('Erro ao carregar detalhes da demanda: ' + (err.message || 'Falha de processamento'));
+    fecharModalDetalhesDemanda();
+  }
+
+  if (window.feather) feather.replace();
+}
+
+function nomeAmigavelColuna(col) {
+  if (col === 'triagem') return 'Triagem / Novas';
+  if (col === 'em_agendamento') return 'Em Agendamento';
+  if (col === 'aguardando_exame') return 'Aguardando Exame';
+  if (col === 'concluido') return 'Concluído';
+  return col || 'Triagem';
+}
+
+function renderizarComentariosDemanda(comentarios) {
+  const container = document.getElementById('detalhe-comentarios-lista');
+  const countEl = document.getElementById('detalhe-comentarios-count');
+  if (countEl) countEl.textContent = comentarios ? comentarios.length : 0;
+
+  if (!comentarios || comentarios.length === 0) {
+    container.innerHTML = `
+      <div class="text-center py-12 px-4 space-y-2">
+        <div class="w-10 h-10 rounded-2xl bg-blue-50 text-[#0071e3] flex items-center justify-center mx-auto border border-blue-200/50">
+          <i data-feather="message-circle" class="w-5 h-5"></i>
+        </div>
+        <p class="text-xs font-semibold text-[#1d1d1f]">Nenhum comentário registrado</p>
+        <p class="text-[11px] text-[#86868b]">Use a caixa abaixo para registrar o andamento desta demanda.</p>
+      </div>
+    `;
+    if (window.feather) feather.replace();
+    return;
+  }
+
+  container.innerHTML = comentarios.map(c => {
+    const avatarHtml = c.operador_avatar
+      ? `<img src="${c.operador_avatar}" class="w-7 h-7 rounded-full object-cover">`
+      : `<div class="w-7 h-7 rounded-full bg-blue-100 text-[#0071e3] font-bold text-[10px] flex items-center justify-center border border-blue-200/80 shadow-2xs">${obterIniciais(c.operador_nome)}</div>`;
+
+    // Limpar exibição de cargo redundante no nome se houver
+    const nomeLimpo = (c.operador_nome || 'Operador').split('(')[0].trim();
+
+    return `
+      <div class="p-3.5 bg-white border border-[#e5e5ea] rounded-2xl space-y-2 shadow-2xs hover:border-[#0071e3]/30 transition-all">
+        <div class="flex items-center justify-between text-xs">
+          <div class="flex items-center gap-2">
+            ${avatarHtml}
+            <div>
+              <span class="font-bold text-[#1d1d1f] text-xs">${escapeHTML(nomeLimpo)}</span>
+              <span class="text-[9px] font-semibold text-slate-600 bg-slate-100 border border-slate-200/80 px-1.5 py-0.5 rounded-md uppercase ml-1">
+                ${capitalizar(c.operador_setor || 'Setor')}
+              </span>
+            </div>
+          </div>
+          <span class="text-[10px] text-[#86868b] font-medium">${formatarDataHora(c.created_at)}</span>
+        </div>
+        <p class="text-xs text-[#1d1d1f] leading-relaxed pl-9 whitespace-pre-wrap font-normal">${escapeHTML(c.comentario)}</p>
+      </div>
+    `;
+  }).join('');
+
+  container.scrollTop = container.scrollHeight;
+  if (window.feather) feather.replace();
+}
+
+function fecharModalDetalhesDemanda() {
+  document.getElementById('modal-detalhes-demanda').classList.add('hidden');
+  demandaAbertaId = null;
+}
+
+async function salvarEdicaoDemanda(e) {
+  e.preventDefault();
+  if (!demandaAbertaId) return;
+
+  const titulo = document.getElementById('detalhe-titulo').value.trim();
+  const descricao = document.getElementById('detalhe-descricao').value.trim();
+  const status_coluna = document.getElementById('detalhe-coluna').value;
+  const prioridade = document.getElementById('detalhe-prioridade').value;
+  const setor = document.getElementById('detalhe-setor').value;
+  const responsavel_id = document.getElementById('detalhe-responsavel').value || null;
+  const prazo_limite = document.getElementById('detalhe-prazo').value || null;
+
+  try {
+    const res = await fetch(`${API_BASE}/api/kanban/${demandaAbertaId}`, {
+      method: 'PUT',
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': `Bearer ${token}`
+      },
+      body: JSON.stringify({
+        titulo,
+        descricao,
+        status_coluna,
+        prioridade,
+        setor,
+        responsavel_id,
+        prazo_limite
+      })
+    });
+
+    const data = await res.json();
+    if (!res.ok) {
+      alert(data.error || 'Erro ao salvar alterações da demanda');
+      return;
+    }
+
+    carregarKanban();
+    fecharModalDetalhesDemanda();
+    alert('Demanda atualizada com sucesso!');
+  } catch (err) {
+    console.error('Erro ao salvar demanda:', err);
+    alert('Erro de conexão ao salvar demanda');
+  }
+}
+
+async function enviarComentarioDemanda(e) {
+  e.preventDefault();
+  if (!demandaAbertaId) return;
+
+  const input = document.getElementById('novo-comentario-input');
+  const comentario = input.value.trim();
+  if (!comentario) return;
+
+  try {
+    const res = await fetch(`${API_BASE}/api/kanban/${demandaAbertaId}/comentarios`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': `Bearer ${token}`
+      },
+      body: JSON.stringify({ comentario })
+    });
+
+    const data = await res.json();
+    if (!res.ok) {
+      alert(data.error || 'Erro ao enviar comentário');
+      return;
+    }
+
+    input.value = '';
+    // Recarrega detalhes para atualizar lista
+    abrirDetalhesDemanda(demandaAbertaId);
+  } catch (err) {
+    console.error('Erro ao enviar comentário:', err);
+    alert('Erro de conexão ao enviar comentário');
+  }
+}
+
+// ------------------------------------------------------------------------------
+// PAINEL DE ADMINISTRAÇÃO: DASHBOARD & GESTÃO DE USUÁRIOS
+// ------------------------------------------------------------------------------
+let abaAdminAtual = 'dashboard';
+let periodoDashboardAtual = '30d';
+
+function trocarAbaAdmin(aba) {
+  abaAdminAtual = aba;
+  const btnDash = document.getElementById('admin-tab-btn-dash');
+  const btnUsers = document.getElementById('admin-tab-btn-users');
+  const mBtnDash = document.getElementById('admin-tab-mobile-dash');
+  const mBtnUsers = document.getElementById('admin-tab-mobile-users');
+
+  const subDash = document.getElementById('admin-subview-dashboard');
+  const subUsers = document.getElementById('admin-subview-usuarios');
+  const periodoContainer = document.getElementById('admin-periodo-container');
+  const usuariosActions = document.getElementById('admin-usuarios-actions');
+
+  if (aba === 'dashboard') {
+    if (btnDash) btnDash.className = 'px-4 py-2 rounded-xl bg-white text-[#1d1d1f] font-semibold text-xs shadow-xs flex items-center gap-2 transition-all';
+    if (btnUsers) btnUsers.className = 'px-4 py-2 rounded-xl text-[#86868b] hover:text-[#1d1d1f] hover:bg-white/50 font-medium text-xs flex items-center gap-2 transition-all';
+    
+    if (mBtnDash) mBtnDash.className = 'flex-1 py-1 px-2 rounded-lg bg-white text-[#1d1d1f] font-semibold text-[11px] shadow-xs text-center flex items-center justify-center gap-1.5 transition-all';
+    if (mBtnUsers) mBtnUsers.className = 'flex-1 py-1 px-2 rounded-lg text-[#86868b] text-[11px] font-medium text-center flex items-center justify-center gap-1.5 transition-all';
+
+    subDash?.classList.remove('hidden');
+    subUsers?.classList.add('hidden');
+    periodoContainer?.classList.remove('hidden');
+    usuariosActions?.classList.add('hidden');
+    carregarDashboardAdmin();
+  } else {
+    if (btnUsers) btnUsers.className = 'px-4 py-2 rounded-xl bg-white text-[#1d1d1f] font-semibold text-xs shadow-xs flex items-center gap-2 transition-all';
+    if (btnDash) btnDash.className = 'px-4 py-2 rounded-xl text-[#86868b] hover:text-[#1d1d1f] hover:bg-white/50 font-medium text-xs flex items-center gap-2 transition-all';
+
+    if (mBtnUsers) mBtnUsers.className = 'flex-1 py-1 px-2 rounded-lg bg-white text-[#1d1d1f] font-semibold text-[11px] shadow-xs text-center flex items-center justify-center gap-1.5 transition-all';
+    if (mBtnDash) mBtnDash.className = 'flex-1 py-1 px-2 rounded-lg text-[#86868b] text-[11px] font-medium text-center flex items-center justify-center gap-1.5 transition-all';
+
+    subUsers?.classList.remove('hidden');
+    subDash?.classList.add('hidden');
+    periodoContainer?.classList.add('hidden');
+    usuariosActions?.classList.remove('hidden');
+    carregarOperadoresAdmin();
+  }
+
+  if (window.feather) feather.replace();
+}
+
+function mudarPeriodoDashboard(periodo) {
+  periodoDashboardAtual = periodo;
+  ['hoje', '7d', '30d', 'mes_atual'].forEach(p => {
+    const el = document.getElementById(`dash-filtro-${p}`);
+    if (el) {
+      if (p === periodo) {
+        el.className = 'flex-1 sm:flex-initial px-2.5 sm:px-3.5 py-1 sm:py-1.5 rounded-lg sm:rounded-xl bg-white text-[#1d1d1f] font-semibold text-[11px] sm:text-xs shadow-xs transition-all text-center';
+      } else {
+        el.className = 'flex-1 sm:flex-initial px-2.5 sm:px-3.5 py-1 sm:py-1.5 rounded-lg sm:rounded-xl text-[#86868b] hover:text-[#1d1d1f] hover:bg-white/50 font-medium text-[11px] sm:text-xs transition-all text-center';
+      }
+    }
+  });
+
+  carregarDashboardAdmin();
+}
+
+async function carregarDashboardAdmin() {
+  try {
+    const res = await fetch(`${API_BASE}/api/admin/dashboard?periodo=${periodoDashboardAtual}`, {
+      headers: { 'Authorization': `Bearer ${token}` }
+    });
+
+    if (!res.ok) {
+      console.error('Erro ao carregar dashboard admin');
+      return;
+    }
+
+    const data = await res.json();
+    renderizarDashboardAdmin(data);
+  } catch (err) {
+    console.error('Erro ao carregar dashboard:', err);
+  }
+}
+
+function renderizarDashboardAdmin(data) {
+  const { kpis, distribuicao_setor, top_empresas, operadores_desempenho } = data;
+
+  // 1. KPIs
+  document.getElementById('kpi-conversas-total').textContent = kpis.conversas.total_conversas || 0;
+  document.getElementById('kpi-conversas-abertas').textContent = kpis.conversas.conversas_abertas || 0;
+  document.getElementById('kpi-conversas-resolvidas').textContent = kpis.conversas.conversas_resolvidas || 0;
+
+  document.getElementById('kpi-mensagens-total').textContent = kpis.mensagens.total_mensagens || 0;
+  document.getElementById('kpi-mensagens-recebidas').textContent = kpis.mensagens.mensagens_recebidas || 0;
+  document.getElementById('kpi-mensagens-enviadas').textContent = kpis.mensagens.mensagens_enviadas || 0;
+
+  document.getElementById('kpi-demandas-total').textContent = kpis.demandas.total_demandas || 0;
+  document.getElementById('kpi-demandas-taxa').textContent = `${kpis.demandas.taxa_conclusao || 0}% Concluído`;
+  document.getElementById('kpi-demandas-triagem').textContent = kpis.demandas.demandas_triagem || 0;
+  document.getElementById('kpi-demandas-concluidas').textContent = kpis.demandas.demandas_concluidas || 0;
+
+  document.getElementById('kpi-operadores-ativos').textContent = kpis.operadores.operadores_ativos || 0;
+  document.getElementById('kpi-operadores-total').textContent = kpis.operadores.total_operadores || 0;
+
+  // 2. Distribuição por Setor
+  const containerSetores = document.getElementById('dash-distribuicao-setores');
+  const demandasPorSetor = {};
+  (distribuicao_setor.demandas || []).forEach(d => { demandasPorSetor[d.setor] = parseInt(d.total, 10); });
+
+  const totalDemandas = parseInt(kpis.demandas.total_demandas || 0, 10) || 1;
+
+  const setoresConfig = [
+    { key: 'comercial', label: 'Comercial & Propostas', cor: 'bg-[#0071e3]' },
+    { key: 'agendamento', label: 'Agendamento de Exames', cor: 'bg-indigo-500' },
+    { key: 'tecnico', label: 'Técnico SST & Laudos', cor: 'bg-emerald-500' },
+  ];
+
+  containerSetores.innerHTML = setoresConfig.map(s => {
+    const qtd = demandasPorSetor[s.key] || 0;
+    const perc = Math.round((qtd / totalDemandas) * 100);
+
+    return `
+      <div class="space-y-1.5">
+        <div class="flex items-center justify-between text-xs">
+          <span class="font-medium text-[#1d1d1f]">${s.label}</span>
+          <span class="text-[#86868b] font-semibold">${qtd} demandas (${perc}%)</span>
+        </div>
+        <div class="w-full h-2 bg-[#f2f2f7] rounded-full overflow-hidden">
+          <div class="h-full ${s.cor} rounded-full transition-all duration-500" style="width: ${perc}%"></div>
+        </div>
+      </div>
+    `;
+  }).join('');
+
+  // 3. Top Empresas
+  const containerEmpresas = document.getElementById('dash-top-empresas');
+  if (!top_empresas || top_empresas.length === 0) {
+    containerEmpresas.innerHTML = '<div class="py-6 text-center text-xs text-[#86868b]">Nenhuma empresa registrada no período.</div>';
+  } else {
+    containerEmpresas.innerHTML = top_empresas.map(e => `
+      <div class="py-2.5 flex items-center justify-between">
+        <div>
+          <div class="text-xs font-semibold text-[#1d1d1f]">${escapeHTML(e.razao_social)}</div>
+          <div class="text-[10px] text-[#86868b]">CNPJ: ${e.cnpj || 'Não informado'}</div>
+        </div>
+        <span class="text-xs font-bold text-[#0071e3] px-2 py-0.5 rounded-full bg-blue-50 border border-blue-200/60">
+          ${e.total_demandas} demandas
+        </span>
+      </div>
+    `).join('');
+  }
+
+  // 4. Desempenho Operadores (Tabela Desktop + Cards Mobile Apple HIG)
+  const tbodyOperadores = document.getElementById('dash-tabela-operadores');
+  const mobileListaOperadores = document.getElementById('dash-lista-operadores-mobile');
+
+  if (!operadores_desempenho || operadores_desempenho.length === 0) {
+    if (tbodyOperadores) tbodyOperadores.innerHTML = '<tr><td colspan="6" class="py-6 text-center text-[#86868b]">Nenhum operador ativo registrado.</td></tr>';
+    if (mobileListaOperadores) mobileListaOperadores.innerHTML = '<div class="py-6 text-center text-xs text-[#86868b]">Nenhum operador ativo registrado.</div>';
+  } else {
+    // 1. Tabela Desktop
+    if (tbodyOperadores) {
+      tbodyOperadores.innerHTML = operadores_desempenho.map(o => {
+        const atribuidas = parseInt(o.demandas_atribuidas || 0, 10);
+        const concluidas = parseInt(o.demandas_concluidas || 0, 10);
+        const taxa = atribuidas > 0 ? Math.round((concluidas / atribuidas) * 100) : 100;
+
+        const avatarHtml = o.avatar_url
+          ? `<img src="${o.avatar_url}" class="w-6 h-6 rounded-full object-cover">`
+          : `<div class="w-6 h-6 rounded-full bg-blue-100 text-[#0071e3] font-bold text-[9px] flex items-center justify-center">${obterIniciais(o.nome)}</div>`;
+
+        return `
+          <tr class="hover:bg-[#fbfbfd]">
+            <td class="py-3 flex items-center gap-2">
+              ${avatarHtml}
+              <div>
+                <div class="font-semibold text-[#1d1d1f]">${escapeHTML(o.nome)}</div>
+                <div class="text-[10px] text-[#86868b]">${o.email}</div>
+              </div>
+            </td>
+            <td class="py-3 uppercase font-semibold text-slate-700">${o.setor_padrao}</td>
+            <td class="py-3">
+              <span class="px-2 py-0.5 rounded-full text-[10px] font-semibold ${o.role === 'admin' ? 'bg-amber-50 text-amber-700 border border-amber-200' : 'bg-slate-100 text-slate-700'}">
+                ${o.role === 'admin' ? 'Diretoria' : capitalizar(o.role)}
+              </span>
+            </td>
+            <td class="py-3 text-center font-bold text-slate-800">${atribuidas}</td>
+            <td class="py-3 text-center font-bold text-emerald-600">${concluidas}</td>
+            <td class="py-3 text-right">
+              <span class="text-xs font-semibold ${taxa >= 70 ? 'text-emerald-600' : 'text-amber-600'}">${taxa}%</span>
+            </td>
+          </tr>
+        `;
+      }).join('');
+    }
+
+    // 2. Cards Mobile Apple Inset
+    if (mobileListaOperadores) {
+      mobileListaOperadores.innerHTML = operadores_desempenho.map(o => {
+        const atribuidas = parseInt(o.demandas_atribuidas || 0, 10);
+        const concluidas = parseInt(o.demandas_concluidas || 0, 10);
+        const taxa = atribuidas > 0 ? Math.round((concluidas / atribuidas) * 100) : 100;
+
+        const avatarHtml = o.avatar_url
+          ? `<img src="${o.avatar_url}" class="w-8 h-8 rounded-full object-cover shrink-0">`
+          : `<div class="w-8 h-8 rounded-full bg-blue-100 text-[#0071e3] font-bold text-[10px] flex items-center justify-center shrink-0 border border-blue-200/60">${obterIniciais(o.nome)}</div>`;
+
+        return `
+          <div class="py-3 px-1 space-y-2.5">
+            <!-- Topo: Avatar + Nome + Email + Setor -->
+            <div class="flex items-center justify-between gap-2">
+              <div class="flex items-center gap-2.5 min-w-0">
+                ${avatarHtml}
+                <div class="min-w-0">
+                  <div class="font-semibold text-xs text-[#1d1d1f] truncate leading-tight">${escapeHTML(o.nome)}</div>
+                  <div class="text-[10px] text-[#86868b] truncate leading-tight mt-0.5">${o.email}</div>
+                </div>
+              </div>
+              <span class="px-2 py-0.5 rounded-md text-[10px] font-bold uppercase bg-blue-50 text-[#0071e3] border border-blue-200/60 shrink-0">
+                ${o.setor_padrao}
+              </span>
+            </div>
+
+            <!-- Grade de Métricas Apple HIG (Atribuídas | Concluídas | Eficiência) -->
+            <div class="grid grid-cols-3 gap-2 bg-[#fbfbfd] p-2 rounded-xl border border-[#f2f2f7] text-center">
+              <div>
+                <div class="text-[10px] text-[#86868b] font-medium">Atribuídas</div>
+                <div class="text-xs font-bold text-[#1d1d1f] mt-0.5">${atribuidas}</div>
+              </div>
+              <div>
+                <div class="text-[10px] text-[#86868b] font-medium">Concluídas</div>
+                <div class="text-xs font-bold text-emerald-600 mt-0.5">${concluidas}</div>
+              </div>
+              <div>
+                <div class="text-[10px] text-[#86868b] font-medium">Eficiência</div>
+                <div class="text-xs font-bold ${taxa >= 70 ? 'text-emerald-600' : 'text-amber-600'} mt-0.5">${taxa}%</div>
+              </div>
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
+  }
+
+  if (window.feather) feather.replace();
+}
+
+// ------------------------------------------------------------------------------
+// GESTÃO DE OPERADORES & ACESSOS (ADMIN)
+// ------------------------------------------------------------------------------
+let listaOperadoresCache = [];
+
+async function carregarOperadoresAdmin() {
+  try {
+    const res = await fetch(`${API_BASE}/api/admin/operadores`, {
+      headers: { 'Authorization': `Bearer ${token}` }
+    });
+
+    if (!res.ok) {
+      console.error('Erro ao carregar operadores admin');
+      return;
+    }
+
+    listaOperadoresCache = await res.json();
+    renderizarTabelaOperadores(listaOperadoresCache);
+  } catch (err) {
+    console.error('Erro ao carregar operadores:', err);
+  }
+}
+
+function renderizarTabelaOperadores(operadores) {
+  const tbody = document.getElementById('admin-tabela-usuarios');
+  const mobileContainer = document.getElementById('admin-lista-usuarios-mobile');
+
+  if (!operadores || operadores.length === 0) {
+    if (tbody) tbody.innerHTML = '<tr><td colspan="6" class="p-8 text-center text-[#86868b]">Nenhum operador cadastrado.</td></tr>';
+    if (mobileContainer) mobileContainer.innerHTML = '<div class="p-8 text-center text-xs text-[#86868b]">Nenhum operador cadastrado.</div>';
+    return;
+  }
+
+  // 1. Renderizar Tabela Desktop
+  if (tbody) {
+    tbody.innerHTML = operadores.map(o => {
+      const avatarHtml = o.avatar_url
+        ? `<img src="${o.avatar_url}" class="w-8 h-8 rounded-full object-cover">`
+        : `<div class="w-8 h-8 rounded-full bg-blue-100 text-[#0071e3] font-bold text-xs flex items-center justify-center">${obterIniciais(o.nome)}</div>`;
+
+      let badgeRole = 'bg-slate-100 text-slate-700 border border-slate-200';
+      if (o.role === 'admin') badgeRole = 'bg-amber-50 text-amber-700 border border-amber-200';
+      if (o.role === 'supervisor') badgeRole = 'bg-indigo-50 text-indigo-700 border border-indigo-200';
+
+      return `
+        <tr class="hover:bg-[#fbfbfd] transition-colors">
+          <td class="px-4 py-3 flex items-center gap-3">
+            ${avatarHtml}
+            <div>
+              <div class="font-semibold text-[#1d1d1f]">${escapeHTML(o.nome)}</div>
+              <div class="text-[10px] text-[#86868b]">Criado em ${formatarDataHora(o.created_at).split(' ')[0]}</div>
+            </div>
+          </td>
+          <td class="px-4 py-3 text-slate-600">${escapeHTML(o.email)}</td>
+          <td class="px-4 py-3">
+            <span class="px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase bg-blue-50 text-[#0071e3] border border-blue-200/60">
+              ${o.setor_padrao}
+            </span>
+          </td>
+          <td class="px-4 py-3">
+            <span class="px-2.5 py-0.5 rounded-full text-[10px] font-semibold capitalize ${badgeRole}">
+              ${o.role === 'admin' ? 'Diretoria Executiva' : o.role}
+            </span>
+          </td>
+          <td class="px-4 py-3 text-center">
+            <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] font-bold ${o.ativo ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-rose-50 text-rose-700 border border-rose-200'}">
+              <span class="w-1.5 h-1.5 rounded-full ${o.ativo ? 'bg-emerald-500' : 'bg-rose-500'}"></span>
+              ${o.ativo ? 'Ativo' : 'Inativo'}
+            </span>
+          </td>
+          <td class="px-4 py-3 text-right">
+            <button onclick="editarOperador('${o.id}')" class="px-2.5 py-1 text-xs font-semibold text-[#0071e3] hover:bg-blue-50 rounded-lg transition mr-1">
+              Editar
+            </button>
+            ${o.id !== usuario.id ? `
+              <button onclick="desativarOperador('${o.id}', '${escapeHTML(o.nome)}')" class="px-2.5 py-1 text-xs font-semibold text-rose-600 hover:bg-rose-50 rounded-lg transition">
+                ${o.ativo ? 'Desativar' : 'Reativar'}
+              </button>
+            ` : ''}
+          </td>
+        </tr>
+      `;
+    }).join('');
+  }
+
+  // 2. Renderizar Lista Mobile em Cards Apple HIG
+  if (mobileContainer) {
+    mobileContainer.innerHTML = operadores.map(o => {
+      const avatarHtml = o.avatar_url
+        ? `<img src="${o.avatar_url}" class="w-9 h-9 rounded-full object-cover shrink-0">`
+        : `<div class="w-9 h-9 rounded-full bg-blue-100 text-[#0071e3] font-bold text-xs flex items-center justify-center shrink-0 border border-blue-200/60">${obterIniciais(o.nome)}</div>`;
+
+      let badgeRole = 'bg-slate-100 text-slate-700 border border-slate-200';
+      if (o.role === 'admin') badgeRole = 'bg-amber-50 text-amber-800 border border-amber-200';
+      if (o.role === 'supervisor') badgeRole = 'bg-indigo-50 text-indigo-700 border border-indigo-200';
+
+      return `
+        <div class="p-3.5 space-y-2.5 transition-colors hover:bg-[#fbfbfd]">
+          <!-- Linha 1 do Card: Avatar + Nome + E-mail + Status -->
+          <div class="flex items-start justify-between gap-2.5">
+            <div class="flex items-center gap-2.5 min-w-0">
+              ${avatarHtml}
+              <div class="min-w-0">
+                <div class="font-semibold text-xs text-[#1d1d1f] truncate leading-tight">${escapeHTML(o.nome)}</div>
+                <div class="text-[11px] text-[#86868b] truncate leading-tight mt-0.5">${escapeHTML(o.email)}</div>
+              </div>
+            </div>
+            <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold shrink-0 ${o.ativo ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-rose-50 text-rose-700 border border-rose-200'}">
+              <span class="w-1.5 h-1.5 rounded-full ${o.ativo ? 'bg-emerald-500' : 'bg-rose-500'}"></span>
+              ${o.ativo ? 'Ativo' : 'Inativo'}
+            </span>
+          </div>
+
+          <!-- Linha 2 do Card: Badges (Setor + Cargo) + Botões de Ação -->
+          <div class="flex items-center justify-between gap-2 pt-2 border-t border-[#f2f2f7]">
+            <div class="flex items-center gap-1.5 flex-wrap">
+              <span class="px-2 py-0.5 rounded-md text-[10px] font-bold uppercase bg-blue-50 text-[#0071e3] border border-blue-200/60">
+                ${o.setor_padrao}
+              </span>
+              <span class="px-2 py-0.5 rounded-md text-[10px] font-semibold capitalize ${badgeRole}">
+                ${o.role === 'admin' ? 'Diretoria' : o.role}
+              </span>
+            </div>
+
+            <div class="flex items-center gap-1.5 shrink-0">
+              <button onclick="editarOperador('${o.id}')" class="px-3 py-1 text-xs font-semibold text-[#0071e3] bg-blue-50 hover:bg-blue-100 rounded-lg transition active:scale-95">
+                Editar
+              </button>
+              ${o.id !== usuario.id ? `
+                <button onclick="desativarOperador('${o.id}', '${escapeHTML(o.nome)}')" class="px-2.5 py-1 text-xs font-semibold text-rose-600 bg-rose-50 hover:bg-rose-100 rounded-lg transition active:scale-95">
+                  ${o.ativo ? 'Desativar' : 'Reativar'}
+                </button>
+              ` : ''}
+            </div>
+          </div>
+        </div>
+      `;
+    }).join('');
+  }
+
+  if (window.feather) feather.replace();
+}
+
+function abrirModalNovoOperador() {
+  document.getElementById('operador-id-edit').value = '';
+  document.getElementById('modal-operador-titulo').textContent = 'Novo Operador';
+  document.getElementById('operador-nome').value = '';
+  document.getElementById('operador-email').value = '';
+  document.getElementById('operador-senha').value = '';
+  document.getElementById('operador-senha').required = true;
+  document.getElementById('operador-senha-hint').classList.add('hidden');
+  document.getElementById('operador-role').value = 'operador';
+  document.getElementById('operador-setor').value = 'comercial';
+  document.getElementById('operador-whatsapp').value = '';
+  document.getElementById('operador-ativo-container').classList.add('hidden');
+
+  document.getElementById('modal-operador').classList.remove('hidden');
+  if (window.feather) feather.replace();
+}
+
+function editarOperador(id) {
+  const op = listaOperadoresCache.find(o => o.id === id);
+  if (!op) return;
+
+  document.getElementById('operador-id-edit').value = op.id;
+  document.getElementById('modal-operador-titulo').textContent = `Editar Operador — ${op.nome}`;
+  document.getElementById('operador-nome').value = op.nome || '';
+  document.getElementById('operador-email').value = op.email || '';
+  document.getElementById('operador-senha').value = '';
+  document.getElementById('operador-senha').required = false;
+  document.getElementById('operador-senha-hint').classList.remove('hidden');
+  document.getElementById('operador-role').value = op.role || 'operador';
+  document.getElementById('operador-setor').value = op.setor_padrao || 'comercial';
+  document.getElementById('operador-whatsapp').value = op.whatsapp || '';
+  
+  const ativoCheck = document.getElementById('operador-ativo');
+  ativoCheck.checked = Boolean(op.ativo);
+  document.getElementById('operador-ativo-container').classList.remove('hidden');
+
+  document.getElementById('modal-operador').classList.remove('hidden');
+  if (window.feather) feather.replace();
+}
+
+function fecharModalOperador() {
+  document.getElementById('modal-operador').classList.add('hidden');
+}
+
+async function salvarOperador(e) {
+  e.preventDefault();
+
+  const id = document.getElementById('operador-id-edit').value;
+  const nome = document.getElementById('operador-nome').value.trim();
+  const email = document.getElementById('operador-email').value.trim();
+  const senha = document.getElementById('operador-senha').value;
+  const role = document.getElementById('operador-role').value;
+  const setor_padrao = document.getElementById('operador-setor').value;
+  const whatsapp = document.getElementById('operador-whatsapp').value.trim();
+  const ativo = document.getElementById('operador-ativo').checked;
+
+  const payload = {
+    nome,
+    email,
+    role,
+    setor_padrao,
+    whatsapp,
+  };
+
+  if (senha) payload.senha = senha;
+  if (id) payload.ativo = ativo;
+
+  const url = id ? `${API_BASE}/api/admin/operadores/${id}` : `${API_BASE}/api/admin/operadores`;
+  const method = id ? 'PUT' : 'POST';
+
+  try {
+    const res = await fetch(url, {
+      method,
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': `Bearer ${token}`
+      },
+      body: JSON.stringify(payload)
+    });
+
+    const data = await res.json();
+    if (!res.ok) {
+      alert(data.error || 'Erro ao salvar operador');
+      return;
+    }
+
+    fecharModalOperador();
+    carregarOperadoresAdmin();
+    alert(id ? 'Operador atualizado com sucesso!' : 'Novo operador cadastrado com sucesso!');
+  } catch (err) {
+    console.error('Erro ao salvar operador:', err);
+    alert('Erro de conexão ao salvar operador');
+  }
+}
+
+async function desativarOperador(id, nome) {
+  const op = listaOperadoresCache.find(o => o.id === id);
+  const acao = op && op.ativo ? 'desativar' : 'reativar';
+  if (!confirm(`Deseja realmente ${acao} o acesso de ${nome}?`)) return;
+
+  try {
+    const res = await fetch(`${API_BASE}/api/admin/operadores/${id}`, {
+      method: 'PUT',
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': `Bearer ${token}`
+      },
+      body: JSON.stringify({ ativo: !op.ativo })
+    });
+
+    if (res.ok) {
+      carregarOperadoresAdmin();
+    } else {
+      const err = await res.json();
+      alert(err.error || `Erro ao ${acao} operador`);
+    }
+  } catch (err) {
+    console.error('Erro ao alterar status do operador:', err);
+  }
+}
+
+// ==============================================================================
+// CATÁLOGO DE CLIENTES & LAUDOS VIGENTES (APPLE HIG)
+// ==============================================================================
+let listaClientesCache = [];
+let filtroStatusClientesAtual = 'todos';
+let debounceBuscaClientesTimeout = null;
+let clienteDetalhesAtivo = null;
+
+async function carregarClientes() {
+  if (!token) return;
+  const busca = (document.getElementById('clientes-busca')?.value || '').trim();
+  const ordenar = document.getElementById('clientes-ordenar')?.value || 'nome_asc';
+  const filtro = filtroStatusClientesAtual;
+
+  const tbody = document.getElementById('clientes-tabela-corpo');
+  const listaMobile = document.getElementById('clientes-lista-mobile');
+
+  try {
+    const params = new URLSearchParams({ ordenar, filtro });
+    if (busca) params.append('busca', busca);
+
+    const res = await fetch(`${API_BASE}/api/clientes?${params.toString()}`, {
+      headers: { 'Authorization': `Bearer ${token}` }
+    });
+
+    if (!res.ok) throw new Error('Falha ao consultar clientes');
+    const clientes = await res.json();
+    listaClientesCache = clientes;
+
+    const contadorTotal = document.getElementById('clientes-contador-total');
+    if (contadorTotal) contadorTotal.textContent = clientes.length;
+
+    renderizarClientes(clientes);
+  } catch (err) {
+    console.error('Erro ao carregar clientes:', err);
+    if (tbody) tbody.innerHTML = '<tr><td colspan="6" class="p-8 text-center text-rose-500">Erro ao carregar clientes.</td></tr>';
+    if (listaMobile) listaMobile.innerHTML = '<div class="p-8 text-center text-rose-500 bg-white rounded-2xl border border-rose-200">Erro ao carregar clientes.</div>';
+  }
+}
+
+function filtrarStatusClientes(status) {
+  filtroStatusClientesAtual = status;
+  
+  // Atualiza classes dos botões segmentados
+  ['todos', 'vencido', 'alerta_15d', 'alerta_30d', 'normal'].forEach(s => {
+    const btn = document.getElementById(`filtro-cliente-${s}`);
+    if (!btn) return;
+    if (s === status) {
+      btn.className = 'px-3 py-1 rounded-lg text-xs font-semibold bg-white text-[#1d1d1f] shadow-xs transition';
+    } else {
+      btn.className = 'px-3 py-1 rounded-lg text-xs font-medium text-[#86868b] hover:text-[#1d1d1f] transition';
+    }
+  });
+
+  carregarClientes();
+}
+
+function debounceBuscarClientes() {
+  clearTimeout(debounceBuscaClientesTimeout);
+  debounceBuscaClientesTimeout = setTimeout(() => {
+    carregarClientes();
+  }, 300);
+}
+
+function renderizarClientes(clientes) {
+  const tbody = document.getElementById('clientes-tabela-corpo');
+  const listaMobile = document.getElementById('clientes-lista-mobile');
+
+  if (clientes.length === 0) {
+    if (tbody) tbody.innerHTML = '<tr><td colspan="6" class="p-8 text-center text-[#86868b]">Nenhuma empresa cliente encontrada neste filtro.</td></tr>';
+    if (listaMobile) listaMobile.innerHTML = '<div class="p-8 text-center text-xs text-[#86868b] bg-white rounded-2xl border border-[#e5e5ea]">Nenhuma empresa cliente encontrada neste filtro.</div>';
+    return;
+  }
+
+  // 1. Desktop Table
+  if (tbody) {
+    tbody.innerHTML = clientes.map(c => {
+      const pgrBadge = obterBadgeStatusDocumento(c.pgr_status, c.pgr_vencimento);
+      const pcmsoBadge = obterBadgeStatusDocumento(c.pcmso_status, c.pcmso_vencimento);
+      const statusEmpresaBadge = c.total_demandas > 0 
+        ? `<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-50 text-amber-700 border border-amber-200/60">${c.total_demandas} Demanda(s)</span>`
+        : `<span class="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200/60">Em Dia</span>`;
+
+      return `
+        <tr class="hover:bg-[#fbfbfd] transition cursor-pointer" onclick="abrirModalClienteDetalhes('${c.id}')">
+          <td class="px-5 py-3.5">
+            <div class="font-bold text-[#1d1d1f]">${escapeHTML(c.nome_fantasia || c.razao_social)}</div>
+            ${c.nome_fantasia && c.nome_fantasia !== c.razao_social ? `<div class="text-[10px] text-[#86868b] mt-0.5 truncate max-w-xs">${escapeHTML(c.razao_social)}</div>` : ''}
+          </td>
+          <td class="px-4 py-3.5 font-mono text-[11px] text-slate-600">${c.cnpj}</td>
+          <td class="px-4 py-3.5">${pgrBadge}</td>
+          <td class="px-4 py-3.5">${pcmsoBadge}</td>
+          <td class="px-4 py-3.5 text-center">${statusEmpresaBadge}</td>
+          <td class="px-5 py-3.5 text-right">
+            <button onclick="event.stopPropagation(); abrirModalClienteDetalhes('${c.id}')"
+              class="px-3 py-1 bg-white hover:bg-slate-100 text-[#0071e3] border border-blue-200/60 rounded-xl text-xs font-semibold shadow-2xs transition">
+              Ver Detalhes
+            </button>
+          </td>
+        </tr>
+      `;
+    }).join('');
+  }
+
+  // 2. Mobile Inset Grouped Cards
+  if (listaMobile) {
+    listaMobile.innerHTML = clientes.map(c => {
+      const pgrBadge = obterBadgeStatusDocumento(c.pgr_status, c.pgr_vencimento, true);
+      const pcmsoBadge = obterBadgeStatusDocumento(c.pcmso_status, c.pcmso_vencimento, true);
+
+      return `
+        <div onclick="abrirModalClienteDetalhes('${c.id}')"
+          class="p-4 bg-white border border-[#e5e5ea] rounded-2xl shadow-xs space-y-3 cursor-pointer active:scale-[0.99] transition">
+          <div class="flex items-start justify-between gap-2">
+            <div class="min-w-0">
+              <h3 class="text-xs font-bold text-[#1d1d1f] leading-tight truncate">${escapeHTML(c.nome_fantasia || c.razao_social)}</h3>
+              <p class="text-[11px] font-mono text-[#86868b] mt-0.5">${c.cnpj}</p>
+            </div>
+            <div class="shrink-0 flex items-center gap-1">
+              ${c.total_demandas > 0 ? `<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-50 text-amber-700 border border-amber-200/60">${c.total_demandas} Dem.</span>` : ''}
+              <i data-feather="chevron-right" class="w-4 h-4 text-[#86868b]"></i>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-2 gap-2 pt-2 border-t border-[#f2f2f7]">
+            <div class="bg-[#fbfbfd] p-2 rounded-xl border border-[#f2f2f7]">
+              <div class="text-[10px] text-[#86868b] font-medium">PGR</div>
+              <div class="mt-0.5">${pgrBadge}</div>
+            </div>
+            <div class="bg-[#fbfbfd] p-2 rounded-xl border border-[#f2f2f7]">
+              <div class="text-[10px] text-[#86868b] font-medium">PCMSO</div>
+              <div class="mt-0.5">${pcmsoBadge}</div>
+            </div>
+          </div>
+        </div>
+      `;
+    }).join('');
+  }
+
+  if (window.feather) feather.replace();
+}
+
+function obterBadgeStatusDocumento(status, vencimento, mobile = false) {
+  if (!vencimento) {
+    return `<span class="text-[10px] text-[#86868b] font-medium">Não cadastrado</span>`;
+  }
+  const dataFormatada = formatarDataBR(vencimento);
+  
+  if (status === 'vencido') {
+    return `<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-50 text-rose-700 border border-rose-200/60">Vencido (${dataFormatada})</span>`;
+  }
+  if (status === 'alerta_15d') {
+    return `<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-50 text-rose-700 border border-rose-200/60 animate-pulse">15D (${dataFormatada})</span>`;
+  }
+  if (status === 'alerta_30d') {
+    return `<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-50 text-amber-700 border border-amber-200/60">30D (${dataFormatada})</span>`;
+  }
+  if (status === 'alerta_60d') {
+    return `<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-blue-50 text-[#0071e3] border border-blue-200/60">60D (${dataFormatada})</span>`;
+  }
+  return `<span class="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200/60">${dataFormatada}</span>`;
+}
+
+// ------------------------------------------------------------------------------
+// MODAL DE DETALHES DO CLIENTE (SLIDE-OVER / 4 ABAS APPLE HIG)
+// ------------------------------------------------------------------------------
+async function abrirModalClienteDetalhes(id) {
+  const modal = document.getElementById('modal-cliente-detalhes');
+  if (!modal) return;
+  modal.classList.remove('hidden');
+
+  trocarAbaClienteDetalhe('laudos');
+
+  try {
+    const res = await fetch(`${API_BASE}/api/clientes/${id}`, {
+      headers: { 'Authorization': `Bearer ${token}` }
+    });
+    if (!res.ok) throw new Error('Erro ao carregar detalhes');
+    const data = await res.json();
+    clienteDetalhesAtivo = data;
+
+    const { empresa, laudos, conversas, colaboradores } = data;
+
+    // Cabeçalho
+    document.getElementById('detalhe-empresa-iniciais').textContent = obterIniciais(empresa.nome_fantasia || empresa.razao_social);
+    document.getElementById('detalhe-empresa-nome').textContent = empresa.nome_fantasia || empresa.razao_social;
+    document.getElementById('detalhe-empresa-cnpj').textContent = `CNPJ: ${empresa.cnpj} • Grau de Risco: ${empresa.grau_risco || 1} • Contato: ${empresa.telefone_whatsapp || 'Não informado'}`;
+    
+    // 1. Renderiza Aba Laudos
+    renderizarDetalhesLaudos(laudos);
+
+    // 2. Renderiza Aba Calendário
+    renderizarDetalhesCalendario(laudos, colaboradores);
+
+    // 3. Renderiza Aba Colaboradores
+    renderizarDetalhesColaboradores(colaboradores);
+
+    // 4. Renderiza Aba WhatsApp
+    renderizarDetalhesWhatsApp(conversas, empresa);
+
+    if (window.feather) feather.replace();
+  } catch (err) {
+    console.error('Erro ao abrir detalhes:', err);
+  }
+}
+
+function fecharModalClienteDetalhes() {
+  const modal = document.getElementById('modal-cliente-detalhes');
+  if (modal) modal.classList.add('hidden');
+  clienteDetalhesAtivo = null;
+}
+
+function trocarAbaClienteDetalhe(aba) {
+  ['laudos', 'calendario', 'colaboradores', 'whatsapp'].forEach(a => {
+    const container = document.getElementById(`cliente-aba-${a}`);
+    const btn = document.getElementById(`tab-btn-cliente-${a}`);
+    if (container) {
+      if (a === aba) container.classList.remove('hidden');
+      else container.classList.add('hidden');
+    }
+    if (btn) {
+      if (a === aba) {
+        btn.className = 'flex-1 sm:flex-initial px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-white text-[#1d1d1f] shadow-xs flex items-center justify-center gap-1.5 transition';
+      } else {
+        btn.className = 'flex-1 sm:flex-initial px-3.5 py-1.5 rounded-lg text-xs font-medium text-[#86868b] hover:text-[#1d1d1f] flex items-center justify-center gap-1.5 transition';
+      }
+    }
+  });
+
+  if (window.feather) feather.replace();
+}
+
+function renderizarDetalhesLaudos(laudos) {
+  const cardsContainer = document.getElementById('detalhe-cliente-cards-laudos');
+  const tabelaTbody = document.getElementById('detalhe-cliente-tabela-laudos');
+
+  const pgr = (laudos || []).find(l => l.tipo_documento === 'PGR');
+  const pcmso = (laudos || []).find(l => l.tipo_documento === 'PCMSO');
+
+  if (cardsContainer) {
+    cardsContainer.innerHTML = `
+      <div class="p-4 bg-white border border-[#e5e5ea] rounded-2xl shadow-2xs space-y-2.5">
+        <div class="flex items-center justify-between">
+          <span class="text-xs font-bold text-[#1d1d1f] uppercase tracking-wider">PGR (Gerenciamento de Riscos)</span>
+          ${pgr ? obterBadgeStatusDocumento(pgr.status_alerta, pgr.data_vencimento) : '<span class="text-xs text-[#86868b]">Pendente</span>'}
+        </div>
+        <p class="text-xs text-slate-600">${pgr ? `Arquivo: ${escapeHTML(pgr.numero_laudo)}` : 'Nenhum PGR recente registrado.'}</p>
+        <div class="text-[11px] text-[#86868b]">
+          ${pgr ? `Emissão: ${formatarDataBR(pgr.data_emissao)} • Vencimento: ${formatarDataBR(pgr.data_vencimento)}` : ''}
+        </div>
+      </div>
+
+      <div class="p-4 bg-white border border-[#e5e5ea] rounded-2xl shadow-2xs space-y-2.5">
+        <div class="flex items-center justify-between">
+          <span class="text-xs font-bold text-[#1d1d1f] uppercase tracking-wider">PCMSO (Saúde Ocupacional)</span>
+          ${pcmso ? obterBadgeStatusDocumento(pcmso.status_alerta, pcmso.data_vencimento) : '<span class="text-xs text-[#86868b]">Pendente</span>'}
+        </div>
+        <p class="text-xs text-slate-600">${pcmso ? `Arquivo: ${escapeHTML(pcmso.numero_laudo)}` : 'Nenhum PCMSO recente registrado.'}</p>
+        <div class="text-[11px] text-[#86868b]">
+          ${pcmso ? `Emissão: ${formatarDataBR(pcmso.data_emissao)} • Vencimento: ${formatarDataBR(pcmso.data_vencimento)}` : ''}
+        </div>
+      </div>
+    `;
+  }
+
+  if (tabelaTbody) {
+    if (!laudos || laudos.length === 0) {
+      tabelaTbody.innerHTML = '<tr><td colspan="5" class="p-4 text-center text-[#86868b]">Nenhum laudo registrado no acervo.</td></tr>';
+    } else {
+      tabelaTbody.innerHTML = laudos.map(l => `
+        <tr class="hover:bg-[#fbfbfd]">
+          <td class="px-4 py-2.5 font-bold text-[#1d1d1f]">${l.tipo_documento}</td>
+          <td class="px-4 py-2.5 text-slate-600 truncate max-w-xs" title="${escapeHTML(l.numero_laudo)}">${escapeHTML(l.numero_laudo)}</td>
+          <td class="px-4 py-2.5 text-[#86868b]">${formatarDataBR(l.data_emissao)}</td>
+          <td class="px-4 py-2.5 font-semibold text-slate-800">${formatarDataBR(l.data_vencimento)}</td>
+          <td class="px-4 py-2.5 text-center">${obterBadgeStatusDocumento(l.status_alerta, l.data_vencimento)}</td>
+        </tr>
+      `).join('');
+    }
+  }
+}
+
+function renderizarDetalhesCalendario(laudos, colaboradores) {
+  const container = document.getElementById('detalhe-cliente-timeline');
+  if (!container) return;
+
+  const eventos = [];
+  (laudos || []).forEach(l => {
+    eventos.push({
+      tipo: `Renovação de ${l.tipo_documento}`,
+      data: l.data_vencimento,
+      icone: 'file-text',
+      cor: 'text-[#0071e3] bg-blue-50 border-blue-200/60',
+      desc: `Vencimento do laudo ${escapeHTML(l.numero_laudo)}`
+    });
+  });
+
+  (colaboradores || []).forEach(c => {
+    if (c.data_proximo_periodico) {
+      eventos.push({
+        tipo: `Exame Periódico — ${c.nome}`,
+        data: c.data_proximo_periodico,
+        icone: 'activity',
+        cor: 'text-emerald-700 bg-emerald-50 border-emerald-200/60',
+        desc: `Cargo: ${c.cargo || 'Geral'} • Setor: ${c.setor || 'Operacional'}`
+      });
+    }
+  });
+
+  eventos.sort((a, b) => new Date(a.data) - new Date(b.data));
+
+  if (eventos.length === 0) {
+    container.innerHTML = '<div class="p-6 text-center text-xs text-[#86868b] bg-white rounded-2xl border border-[#e5e5ea]">Nenhum evento futuro agendado no calendário.</div>';
+    return;
+  }
+
+  container.innerHTML = eventos.slice(0, 10).map(e => `
+    <div class="p-3.5 bg-white border border-[#e5e5ea] rounded-2xl flex items-center justify-between gap-3 shadow-2xs">
+      <div class="flex items-center gap-3 min-w-0">
+        <div class="w-9 h-9 rounded-xl ${e.cor} border flex items-center justify-center shrink-0 shadow-2xs">
+          <i data-feather="${e.icone}" class="w-4 h-4"></i>
+        </div>
+        <div class="min-w-0">
+          <h5 class="text-xs font-bold text-[#1d1d1f] truncate">${e.tipo}</h5>
+          <p class="text-[11px] text-[#86868b] truncate mt-0.5">${e.desc}</p>
+        </div>
+      </div>
+      <div class="text-right shrink-0">
+        <span class="text-xs font-bold text-slate-800">${formatarDataBR(e.data)}</span>
+        <div class="text-[10px] text-[#86868b]">Previsto</div>
+      </div>
+    </div>
+  `).join('');
+}
+
+function renderizarDetalhesColaboradores(colaboradores) {
+  const totalEl = document.getElementById('detalhe-cliente-total-colab');
+  const tbody = document.getElementById('detalhe-cliente-tabela-colaboradores');
+  
+  if (totalEl) totalEl.textContent = `${(colaboradores || []).length} colaborador(es)`;
+  if (!tbody) return;
+
+  if (!colaboradores || colaboradores.length === 0) {
+    tbody.innerHTML = '<tr><td colspan="6" class="p-4 text-center text-[#86868b]">Nenhum colaborador registrado.</td></tr>';
+    return;
+  }
+
+  tbody.innerHTML = colaboradores.map(c => `
+    <tr class="hover:bg-[#fbfbfd]">
+      <td class="px-4 py-2.5 font-semibold text-[#1d1d1f]">${escapeHTML(c.nome)}</td>
+      <td class="px-4 py-2.5 font-mono text-[11px] text-[#86868b]">${c.cpf || '—'}</td>
+      <td class="px-4 py-2.5 text-slate-600">${c.cargo || '—'} (${c.setor || '—'})</td>
+      <td class="px-4 py-2.5 text-slate-700">${c.tipo_ultimo_aso || 'Periódico'}</td>
+      <td class="px-4 py-2.5 text-[#86868b]">${formatarDataBR(c.data_ultimo_aso)}</td>
+      <td class="px-4 py-2.5 text-center">
+        <span class="px-2 py-0.5 rounded-full text-[10px] font-bold ${c.status_aptidao === 'Apto' ? 'bg-emerald-50 text-emerald-700 border border-emerald-200/60' : 'bg-amber-50 text-amber-700 border border-amber-200/60'}">
+          ${c.status_aptidao || 'Apto'}
+        </span>
+      </td>
+    </tr>
+  `).join('');
+}
+
+function renderizarDetalhesWhatsApp(conversas, empresa) {
+  const totalEl = document.getElementById('detalhe-cliente-total-conv');
+  const container = document.getElementById('detalhe-cliente-lista-conversas');
+
+  if (totalEl) totalEl.textContent = `${(conversas || []).length} conversa(s)`;
+  if (!container) return;
+
+  if (!conversas || conversas.length === 0) {
+    container.innerHTML = `
+      <div class="p-8 text-center text-xs text-[#86868b] bg-white rounded-2xl border border-[#e5e5ea] space-y-2">
+        <i data-feather="message-square" class="w-8 h-8 text-slate-300 mx-auto"></i>
+        <p>Nenhuma conversa do WhatsApp vinculada a esta empresa ainda.</p>
+        <p class="text-[11px] text-slate-500">Quando o RH ou funcionário enviar mensagem, use o botão "Vincular Empresa" no chat para registrar aqui.</p>
+      </div>
+    `;
+    return;
+  }
+
+  container.innerHTML = conversas.map(c => `
+    <div class="p-3.5 bg-white border border-[#e5e5ea] rounded-2xl flex items-center justify-between gap-3 shadow-2xs hover:border-[#0071e3] transition">
+      <div class="flex items-center gap-3 min-w-0">
+        <div class="w-10 h-10 rounded-xl bg-blue-50 text-[#0071e3] border border-blue-200/60 flex items-center justify-center font-bold text-xs shrink-0 shadow-2xs">
+          ${obterIniciais(c.nome_contato || 'WA')}
+        </div>
+        <div class="min-w-0">
+          <div class="flex items-center gap-2">
+            <h5 class="text-xs font-bold text-[#1d1d1f] truncate">${escapeHTML(c.nome_contato || c.chat_id)}</h5>
+            <span class="px-2 py-0.5 rounded-full text-[9px] font-bold uppercase bg-slate-100 text-slate-700">${c.setor_atual}</span>
+          </div>
+          <p class="text-[11px] text-[#86868b] truncate mt-0.5">${escapeHTML(c.ultima_mensagem_preview || 'Sem mensagens recentes')}</p>
+        </div>
+      </div>
+      <div class="flex items-center gap-2 shrink-0">
+        <button onclick="irParaConversaAtendimento('${c.id}')"
+          class="px-3 py-1.5 bg-[#0071e3] hover:bg-[#0077ed] text-white rounded-xl text-xs font-semibold shadow-xs transition flex items-center gap-1">
+          <i data-feather="message-circle" class="w-3.5 h-3.5"></i>
+          <span>Abrir Chat</span>
+        </button>
+      </div>
+    </div>
+  `).join('');
+}
+
+function irParaConversaAtendimento(conversaId) {
+  fecharModalClienteDetalhes();
+  trocarAbaPrincipal('chat');
+  selecionarConversa(conversaId);
+}
+
+// ------------------------------------------------------------------------------
+// MODAL VINCULAR EMPRESA CLIENTE À CONVERSA ATIVA
+// ------------------------------------------------------------------------------
+async function abrirModalVincularEmpresa() {
+  if (!conversaAtivaId) {
+    alert('Selecione uma conversa primeiro para vincular a uma empresa.');
+    return;
+  }
+  const modal = document.getElementById('modal-vincular-empresa');
+  if (!modal) return;
+  modal.classList.remove('hidden');
+
+  const inputBusca = document.getElementById('vincular-busca-empresa');
+  if (inputBusca) inputBusca.value = '';
+
+  await carregarEmpresasParaVincular();
+}
+
+function fecharModalVincularEmpresa() {
+  const modal = document.getElementById('modal-vincular-empresa');
+  if (modal) modal.classList.add('hidden');
+}
+
+let empresasParaVincularCache = [];
+
+async function carregarEmpresasParaVincular() {
+  const container = document.getElementById('vincular-lista-empresas');
+  if (!container || !token) return;
+
+  try {
+    const res = await fetch(`${API_BASE}/api/empresas`, {
+      headers: { 'Authorization': `Bearer ${token}` }
+    });
+    if (!res.ok) return;
+    empresasParaVincularCache = await res.json();
+    filtrarVincularEmpresas();
+  } catch (err) {
+    console.error('Erro ao buscar empresas para vincular:', err);
+  }
+}
+
+function filtrarVincularEmpresas() {
+  const busca = (document.getElementById('vincular-busca-empresa')?.value || '').toLowerCase().trim();
+  const container = document.getElementById('vincular-lista-empresas');
+  if (!container) return;
+
+  const filtradas = empresasParaVincularCache.filter(e => 
+    (e.razao_social || '').toLowerCase().includes(busca) ||
+    (e.nome_fantasia || '').toLowerCase().includes(busca) ||
+    (e.cnpj || '').includes(busca)
+  );
+
+  if (filtradas.length === 0) {
+    container.innerHTML = '<div class="p-4 text-center text-xs text-[#86868b]">Nenhuma empresa encontrada com este termo.</div>';
+    return;
+  }
+
+  container.innerHTML = filtradas.map(e => `
+    <div onclick="confirmarVincularEmpresa('${e.id}', '${escapeHTML(e.nome_fantasia || e.razao_social)}')"
+      class="p-3 hover:bg-blue-50/60 cursor-pointer transition flex items-center justify-between gap-2">
+      <div class="min-w-0">
+        <h5 class="text-xs font-semibold text-[#1d1d1f] truncate">${escapeHTML(e.nome_fantasia || e.razao_social)}</h5>
+        <p class="text-[10px] font-mono text-[#86868b]">${e.cnpj}</p>
+      </div>
+      <button class="px-2.5 py-1 bg-white border border-[#e5e5ea] hover:border-[#0071e3] text-[#0071e3] rounded-lg text-[11px] font-semibold transition shrink-0">
+        Vincular
+      </button>
+    </div>
+  `).join('');
+}
+
+async function confirmarVincularEmpresa(empresaId, nomeEmpresa) {
+  if (!conversaAtivaId || !token) return;
+
+  try {
+    const res = await fetch(`${API_BASE}/api/conversas/${conversaAtivaId}/vincular-empresa`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': `Bearer ${token}`
+      },
+      body: JSON.stringify({ empresa_id: empresaId })
+    });
+
+    if (res.ok) {
+      fecharModalVincularEmpresa();
+      const empSpan = document.getElementById('active-chat-empresa');
+      if (empSpan) empSpan.textContent = nomeEmpresa;
+      carregarConversas();
+      alert(`Conversa vinculada com sucesso à empresa ${nomeEmpresa}!`);
+    } else {
+      alert('Erro ao vincular conversa à empresa');
+    }
+  } catch (err) {
+    console.error('Erro ao vincular conversa:', err);
+    alert('Erro de conexão ao vincular conversa');
+  }
 }
