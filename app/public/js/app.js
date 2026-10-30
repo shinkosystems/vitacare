@@ -2545,3 +2545,105 @@ async function confirmarVincularEmpresa(empresaId, nomeEmpresa) {
     alert('Erro de conexão ao vincular conversa');
   }
 }
+
+// ------------------------------------------------------------------------------
+// GERAR ACESSO AO PORTAL DO CLIENTE RH
+// ------------------------------------------------------------------------------
+function abrirModalGerarAcessoRH() {
+  if (!clienteDetalhesAtivo || !clienteDetalhesAtivo.empresa) {
+    alert('Selecione uma empresa primeiro');
+    return;
+  }
+  const emp = clienteDetalhesAtivo.empresa;
+  document.getElementById('gerar-acesso-empresa-sub').textContent = emp.nome_fantasia || emp.razao_social;
+  document.getElementById('acesso-rh-nome').value = 'Gestor RH';
+  document.getElementById('acesso-rh-email').value = emp.email_contato || '';
+  document.getElementById('acesso-rh-whatsapp').value = emp.telefone_whatsapp || '';
+  document.getElementById('acesso-rh-senha').value = 'VitaCare@2026!';
+  document.getElementById('gerar-acesso-feedback').classList.add('hidden');
+  document.getElementById('modal-gerar-acesso-rh').classList.remove('hidden');
+  if (window.feather) feather.replace();
+}
+
+function fecharModalGerarAcessoRH() {
+  document.getElementById('modal-gerar-acesso-rh').classList.add('hidden');
+}
+
+function gerarSenhaPadraoRH() {
+  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789!@#$';
+  let pass = 'VitaCare@';
+  for (let i = 0; i < 4; i++) {
+    pass += chars.charAt(Math.floor(Math.random() * chars.length));
+  }
+  document.getElementById('acesso-rh-senha').value = pass;
+}
+
+async function salvarAcessoRH(e) {
+  e.preventDefault();
+  if (!clienteDetalhesAtivo || !clienteDetalhesAtivo.empresa) return;
+
+  const empId = clienteDetalhesAtivo.empresa.id;
+  const empNome = clienteDetalhesAtivo.empresa.nome_fantasia || clienteDetalhesAtivo.empresa.razao_social;
+  const nome = document.getElementById('acesso-rh-nome').value.trim();
+  const email = document.getElementById('acesso-rh-email').value.trim();
+  const whatsapp = document.getElementById('acesso-rh-whatsapp').value.trim();
+  const senha = document.getElementById('acesso-rh-senha').value.trim();
+  const feedback = document.getElementById('gerar-acesso-feedback');
+  const btn = document.getElementById('btn-salvar-acesso-rh');
+
+  if (feedback) feedback.classList.add('hidden');
+  if (btn) btn.disabled = true;
+
+  try {
+    const res = await fetch(`${API_BASE}/api/clientes/${empId}/gerar-acesso-rh`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': `Bearer ${token}`
+      },
+      body: JSON.stringify({
+        nome,
+        email,
+        telefone_whatsapp: whatsapp,
+        senha,
+        cargo_rh: 'Gestor RH'
+      })
+    });
+
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || 'Erro ao gerar acesso');
+
+    const msgZap = `*Acesso ao Portal do Cliente RH — VitaCare SST* 🩺\nOlá, ${nome}! O acesso exclusivo da sua empresa (*${empNome}*) ao nosso portal está liberado.\n\n🔗 *Link do Portal:* https://shinkosos.com.br/vitacare/portal\n👤 *E-mail de Login:* ${email}\n🔑 *Senha de Acesso:* ${senha}\n\nNo portal você pode consultar laudos, cadastrar colaboradores e solicitar agendamento de exames ASO com 1 clique!`;
+
+    feedback.className = 'p-3 rounded-2xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-800 space-y-2';
+    feedback.innerHTML = `
+      <div class="font-bold flex items-center gap-1.5 text-emerald-900">
+        <i data-feather="check-circle" class="w-4 h-4 text-emerald-600"></i> Acesso Liberado com Sucesso!
+      </div>
+      <p class="text-[11px] text-emerald-700">Copie o comunicado abaixo para enviar ao WhatsApp do cliente:</p>
+      <textarea id="copiar-texto-acesso" rows="4" readonly class="w-full p-2 bg-white border border-emerald-200 rounded-xl font-mono text-[10px] text-slate-800">${escapeHTML(msgZap)}</textarea>
+      <button type="button" onclick="copiarTextoAcessoRH()" class="w-full py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-xl text-xs transition">
+        Copiar Mensagem do WhatsApp
+      </button>
+    `;
+    feedback.classList.remove('hidden');
+    if (window.feather) feather.replace();
+  } catch (err) {
+    if (feedback) {
+      feedback.className = 'p-3 rounded-2xl bg-rose-50 border border-rose-200 text-xs text-rose-700';
+      feedback.textContent = err.message;
+      feedback.classList.remove('hidden');
+    }
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+
+function copiarTextoAcessoRH() {
+  const textarea = document.getElementById('copiar-texto-acesso');
+  if (textarea) {
+    textarea.select();
+    navigator.clipboard.writeText(textarea.value);
+    alert('Mensagem copiada para a área de transferência! Cole no WhatsApp do cliente.');
+  }
+}

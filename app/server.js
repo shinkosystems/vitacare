@@ -75,6 +75,26 @@ const adminMiddleware = (req, res, next) => {
   return res.status(403).json({ error: 'Acesso restrito à diretoria executiva.' });
 };
 
+// Middleware de Autenticação Exclusivo para o Portal do Cliente (RH da Empresa)
+const clienteAuthMiddleware = (req, res, next) => {
+  const authHeader = req.headers.authorization;
+  if (!authHeader || !authHeader.startsWith('Bearer ')) {
+    return res.status(401).json({ error: 'Token de autenticação não fornecido' });
+  }
+
+  const token = authHeader.split(' ')[1];
+  try {
+    const decoded = jwt.verify(token, JWT_SECRET);
+    if (decoded.tipo !== 'portal_cliente' || !decoded.empresa_id) {
+      return res.status(403).json({ error: 'Acesso negado: token inválido para o Portal do Cliente.' });
+    }
+    req.cliente = decoded;
+    next();
+  } catch (err) {
+    return res.status(401).json({ error: 'Sessão expirada ou inválida. Faça login novamente no portal.' });
+  }
+};
+
 // ------------------------------------------------------------------------------
 // 1. ROTAS DE AUTENTICAÇÃO
 // ------------------------------------------------------------------------------
@@ -1473,6 +1493,752 @@ app.get('/api/waha/sessions/:session/qr', authMiddleware, adminMiddleware, async
     return res.status(500).json({ error: err.message });
   }
 });
+
+// ==============================================================================
+// 9. PORTAL DO CLIENTE (RH DA EMPRESA) & MOTOR DE ALERTAS WHATSAPP
+// ==============================================================================
+
+// Rota estática direta para o Portal do Cliente
+app.get(['/portal', '/vitacare/portal'], (req, res) => {
+  res.sendFile(path.join(__dirname, 'public', 'portal.html'));
+});
+
+// --- AUTENTICAÇÃO DO CLIENTE NO PORTAL ---
+app.post('/api/portal/auth/login', async (req, res) => {
+  const { email, senha, cnpj } = req.body;
+  if (!email || !senha) {
+    return res.status(400).json({ error: 'E-mail e senha são obrigatórios' });
+  }
+
+  try {
+    let query = `
+      SELECT u.*, 
+             e.razao_social, e.nome_fantasia, e.cnpj as empresa_cnpj, e.grau_risco, 
+             e.telefone_whatsapp as empresa_whatsapp, e.email_contato as empresa_email
+      FROM usuarios_empresas u
+      JOIN empresas_clientes e ON u.empresa_id = e.id
+      WHERE LOWER(u.email) = LOWER($1) AND e.status = 'ativo'
+    `;
+    const params = [email.trim()];
+
+    if (cnpj && cnpj.trim()) {
+      const cleanCnpj = cnpj.replace(/[^0-9]/g, '');
+      if (cleanCnpj) {
+        params.push(`%${cleanCnpj}%`);
+        query += ` AND regexp_replace(e.cnpj, '[^0-9]', '', 'g') LIKE $${params.length}`;
+      }
+    }
+
+    const result = await pool.query(query, params);
+    if (result.rows.length === 0) {
+      return res.status(401).json({ error: 'Credenciais inválidas ou empresa não localizada.' });
+    }
+
+    const usuario = result.rows[0];
+    if (!usuario.ativo) {
+      return res.status(403).json({ error: 'Acesso do usuário desativado. Contate o suporte da VitaCare.' });
+    }
+
+    const match = await bcrypt.compare(senha, usuario.senha_hash);
+    if (!match) {
+      return res.status(401).json({ error: 'E-mail ou senha incorretos.' });
+    }
+
+    const token = jwt.sign(
+      {
+        id: usuario.id,
+        empresa_id: usuario.empresa_id,
+        nome: usuario.nome,
+        email: usuario.email,
+        tipo: 'portal_cliente',
+        role: 'cliente'
+      },
+      JWT_SECRET,
+      { expiresIn: '7d' }
+    );
+
+    await pool.query('UPDATE usuarios_empresas SET ultimo_login_at = CURRENT_TIMESTAMP WHERE id = $1', [usuario.id]);
+
+    return res.json({
+      token,
+      usuario: {
+        id: usuario.id,
+        nome: usuario.nome,
+        email: usuario.email,
+        cargo_rh: usuario.cargo_rh,
+        telefone_whatsapp: usuario.telefone_whatsapp,
+        empresa: {
+          id: usuario.empresa_id,
+          razao_social: usuario.razao_social,
+          nome_fantasia: usuario.nome_fantasia,
+          cnpj: usuario.empresa_cnpj,
+          grau_risco: usuario.grau_risco,
+          telefone_whatsapp: usuario.empresa_whatsapp
+        }
+      }
+    });
+  } catch (err) {
+    console.error('[Portal Login Error]:', err);
+    return res.status(500).json({ error: 'Erro interno ao realizar login no portal.' });
+  }
+});
+
+// Dados do Usuário Ativo
+app.get('/api/portal/auth/me', clienteAuthMiddleware, async (req, res) => {
+  try {
+    const result = await pool.query(
+      `SELECT u.id, u.nome, u.email, u.cargo_rh, u.telefone_whatsapp, u.ultimo_login_at,
+              e.id as empresa_id, e.razao_social, e.nome_fantasia, e.cnpj, e.grau_risco,
+              e.telefone_whatsapp as empresa_whatsapp, e.email_contato as empresa_email
+       FROM usuarios_empresas u
+       JOIN empresas_clientes e ON u.empresa_id = e.id
+       WHERE u.id = $1 AND u.ativo = TRUE`,
+      [req.cliente.id]
+    );
+
+    if (result.rows.length === 0) {
+      return res.status(404).json({ error: 'Usuário não encontrado' });
+    }
+
+    const row = result.rows[0];
+    return res.json({
+      id: row.id,
+      nome: row.nome,
+      email: row.email,
+      cargo_rh: row.cargo_rh,
+      telefone_whatsapp: row.telefone_whatsapp,
+      ultimo_login_at: row.ultimo_login_at,
+      empresa: {
+        id: row.empresa_id,
+        razao_social: row.razao_social,
+        nome_fantasia: row.nome_fantasia,
+        cnpj: row.cnpj,
+        grau_risco: row.grau_risco,
+        telefone_whatsapp: row.empresa_whatsapp,
+        email_contato: row.empresa_email
+      }
+    });
+  } catch (err) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+// --- DASHBOARD DO CLIENTE RH ---
+app.get('/api/portal/dashboard', clienteAuthMiddleware, async (req, res) => {
+  const empresaId = req.cliente.empresa_id;
+
+  try {
+    // 1. Dados da Empresa
+    const empRes = await pool.query('SELECT * FROM empresas_clientes WHERE id = $1', [empresaId]);
+    if (empRes.rows.length === 0) return res.status(404).json({ error: 'Empresa não encontrada' });
+    const empresa = empRes.rows[0];
+
+    // 2. Laudos Vigentes
+    const laudosRes = await pool.query(
+      'SELECT * FROM vencimentos_documentos WHERE empresa_id = $1 ORDER BY data_vencimento ASC',
+      [empresaId]
+    );
+
+    // 3. Contadores de Colaboradores
+    const colabStats = await pool.query(
+      `SELECT 
+         COUNT(*) as total,
+         COUNT(*) FILTER (WHERE status_aptidao = 'Apto') as aptos,
+         COUNT(*) FILTER (WHERE status_aptidao != 'Apto' OR status_aptidao IS NULL) as pendentes,
+         COUNT(*) FILTER (WHERE data_proximo_periodico IS NOT NULL AND data_proximo_periodico <= CURRENT_DATE + INTERVAL '30 days') as vencendo_30d
+       FROM colaboradores
+       WHERE empresa_id = $1 AND ativo = TRUE`,
+      [empresaId]
+    );
+
+    // 4. Próximos Exames Periódicos (60 dias)
+    const periodicosRes = await pool.query(
+      `SELECT id, nome, cpf, cargo, setor, data_ultimo_aso, tipo_ultimo_aso, status_aptidao, data_proximo_periodico
+       FROM colaboradores
+       WHERE empresa_id = $1 AND ativo = TRUE AND data_proximo_periodico IS NOT NULL
+       ORDER BY data_proximo_periodico ASC
+       LIMIT 10`,
+      [empresaId]
+    );
+
+    // 5. Solicitações de Agendamento em Andamento (Kanban)
+    const solicitacoesRes = await pool.query(
+      `SELECT id, titulo, descricao, prioridade, status_coluna, created_at, prazo_limite
+       FROM demandas_kanban
+       WHERE empresa_id = $1
+       ORDER BY created_at DESC
+       LIMIT 10`,
+      [empresaId]
+    );
+
+    return res.json({
+      empresa: {
+        id: empresa.id,
+        razao_social: empresa.razao_social,
+        nome_fantasia: empresa.nome_fantasia,
+        cnpj: empresa.cnpj,
+        grau_risco: empresa.grau_risco,
+        telefone_whatsapp: empresa.telefone_whatsapp,
+        email_contato: empresa.email_contato
+      },
+      kpis: colabStats.rows[0] || { total: 0, aptos: 0, pendentes: 0, vencendo_30d: 0 },
+      laudos: laudosRes.rows,
+      proximos_periodicos: periodicosRes.rows,
+      solicitacoes_exames: solicitacoesRes.rows
+    });
+  } catch (err) {
+    console.error('[Portal Dashboard Error]:', err);
+    return res.status(500).json({ error: 'Erro ao carregar dados do dashboard do portal' });
+  }
+});
+
+// --- GESTÃO DE COLABORADORES PELO CLIENTE ---
+app.get('/api/portal/colaboradores', clienteAuthMiddleware, async (req, res) => {
+  const empresaId = req.cliente.empresa_id;
+  const { busca, setor, status_aptidao } = req.query;
+
+  try {
+    let query = 'SELECT * FROM colaboradores WHERE empresa_id = $1 AND ativo = TRUE';
+    const params = [empresaId];
+
+    if (busca && busca.trim()) {
+      params.push(`%${busca.trim()}%`);
+      query += ` AND (nome ILIKE $${params.length} OR cpf ILIKE $${params.length} OR cargo ILIKE $${params.length})`;
+    }
+
+    if (setor && setor !== 'todos') {
+      params.push(setor);
+      query += ` AND setor = $${params.length}`;
+    }
+
+    if (status_aptidao && status_aptidao !== 'todos') {
+      params.push(status_aptidao);
+      query += ` AND status_aptidao = $${params.length}`;
+    }
+
+    query += ' ORDER BY nome ASC';
+
+    const result = await pool.query(query, params);
+    return res.json(result.rows);
+  } catch (err) {
+    console.error('[Portal Colaboradores Error]:', err);
+    return res.status(500).json({ error: 'Erro ao consultar colaboradores' });
+  }
+});
+
+// Cadastro Individual
+app.post('/api/portal/colaboradores', clienteAuthMiddleware, async (req, res) => {
+  const empresaId = req.cliente.empresa_id;
+  const { 
+    nome, cpf, matricula, cargo, setor, data_nascimento, data_admissao,
+    tipo_ultimo_aso, data_ultimo_aso, status_aptidao, email, telefone, genero 
+  } = req.body;
+
+  if (!nome || !nome.trim()) {
+    return res.status(400).json({ error: 'O nome do colaborador é obrigatório' });
+  }
+
+  try {
+    // Calcula próximo periódico (+1 ano por padrão)
+    let proximoPeriodico = null;
+    if (data_ultimo_aso) {
+      const dt = new Date(data_ultimo_aso);
+      if (!isNaN(dt.getTime())) {
+        dt.setFullYear(dt.getFullYear() + 1);
+        proximoPeriodico = dt.toISOString().split('T')[0];
+      }
+    }
+
+    const query = `
+      INSERT INTO colaboradores 
+      (empresa_id, nome, cpf, matricula, cargo, setor, data_nascimento, data_admissao,
+       tipo_ultimo_aso, data_ultimo_aso, status_aptidao, data_proximo_periodico, email, telefone, genero, ativo)
+      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, TRUE)
+      RETURNING *
+    `;
+    const values = [
+      empresaId,
+      nome.trim(),
+      cpf ? cpf.trim() : null,
+      matricula ? matricula.trim() : null,
+      cargo ? cargo.trim() : 'Geral',
+      setor ? setor.trim() : 'Operacional',
+      data_nascimento || null,
+      data_admissao || null,
+      tipo_ultimo_aso || 'Admissional',
+      data_ultimo_aso || null,
+      status_aptidao || 'Apto',
+      proximoPeriodico,
+      email ? email.trim() : null,
+      telefone ? telefone.trim() : null,
+      genero || null
+    ];
+
+    const result = await pool.query(query, values);
+    return res.status(201).json(result.rows[0]);
+  } catch (err) {
+    console.error('[Portal Colaborador Insert Error]:', err);
+    return res.status(500).json({ error: 'Erro ao cadastrar colaborador' });
+  }
+});
+
+// Edição de Colaborador
+app.put('/api/portal/colaboradores/:id', clienteAuthMiddleware, async (req, res) => {
+  const empresaId = req.cliente.empresa_id;
+  const { id } = req.params;
+  const { 
+    nome, cpf, matricula, cargo, setor, data_nascimento, data_admissao,
+    tipo_ultimo_aso, data_ultimo_aso, status_aptidao, email, telefone, genero 
+  } = req.body;
+
+  try {
+    let proximoPeriodico = null;
+    if (data_ultimo_aso) {
+      const dt = new Date(data_ultimo_aso);
+      if (!isNaN(dt.getTime())) {
+        dt.setFullYear(dt.getFullYear() + 1);
+        proximoPeriodico = dt.toISOString().split('T')[0];
+      }
+    }
+
+    const query = `
+      UPDATE colaboradores 
+      SET nome = COALESCE($1, nome),
+          cpf = COALESCE($2, cpf),
+          matricula = COALESCE($3, matricula),
+          cargo = COALESCE($4, cargo),
+          setor = COALESCE($5, setor),
+          data_nascimento = COALESCE($6, data_nascimento),
+          data_admissao = COALESCE($7, data_admissao),
+          tipo_ultimo_aso = COALESCE($8, tipo_ultimo_aso),
+          data_ultimo_aso = COALESCE($9, data_ultimo_aso),
+          status_aptidao = COALESCE($10, status_aptidao),
+          data_proximo_periodico = COALESCE($11, data_proximo_periodico),
+          email = COALESCE($12, email),
+          telefone = COALESCE($13, telefone),
+          genero = COALESCE($14, genero),
+          updated_at = CURRENT_TIMESTAMP
+      WHERE id = $15 AND empresa_id = $16
+      RETURNING *
+    `;
+
+    const values = [
+      nome ? nome.trim() : null,
+      cpf ? cpf.trim() : null,
+      matricula ? matricula.trim() : null,
+      cargo ? cargo.trim() : null,
+      setor ? setor.trim() : null,
+      data_nascimento || null,
+      data_admissao || null,
+      tipo_ultimo_aso || null,
+      data_ultimo_aso || null,
+      status_aptidao || null,
+      proximoPeriodico,
+      email ? email.trim() : null,
+      telefone ? telefone.trim() : null,
+      genero || null,
+      id,
+      empresaId
+    ];
+
+    const result = await pool.query(query, values);
+    if (result.rows.length === 0) {
+      return res.status(404).json({ error: 'Colaborador não encontrado' });
+    }
+
+    return res.json(result.rows[0]);
+  } catch (err) {
+    console.error('[Portal Colaborador Update Error]:', err);
+    return res.status(500).json({ error: 'Erro ao atualizar colaborador' });
+  }
+});
+
+// Exclusão / Desativação
+app.delete('/api/portal/colaboradores/:id', clienteAuthMiddleware, async (req, res) => {
+  const empresaId = req.cliente.empresa_id;
+  const { id } = req.params;
+
+  try {
+    const result = await pool.query(
+      'UPDATE colaboradores SET ativo = FALSE WHERE id = $1 AND empresa_id = $2 RETURNING id',
+      [id, empresaId]
+    );
+
+    if (result.rows.length === 0) {
+      return res.status(404).json({ error: 'Colaborador não encontrado' });
+    }
+
+    return res.json({ message: 'Colaborador desativado com sucesso' });
+  } catch (err) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+// Importação em Lote (CSV / Array JSON)
+app.post('/api/portal/colaboradores/importar', clienteAuthMiddleware, async (req, res) => {
+  const empresaId = req.cliente.empresa_id;
+  const { colaboradores } = req.body;
+
+  if (!Array.isArray(colaboradores) || colaboradores.length === 0) {
+    return res.status(400).json({ error: 'Lista de colaboradores inválida ou vazia' });
+  }
+
+  let importados = 0;
+  let erros = [];
+
+  for (let i = 0; i < colaboradores.length; i++) {
+    const c = colaboradores[i];
+    if (!c.nome || !c.nome.trim()) {
+      erros.push(`Linha ${i + 1}: Nome é obrigatório`);
+      continue;
+    }
+
+    try {
+      let proximo = null;
+      if (c.data_ultimo_aso) {
+        const dt = new Date(c.data_ultimo_aso);
+        if (!isNaN(dt.getTime())) {
+          dt.setFullYear(dt.getFullYear() + 1);
+          proximo = dt.toISOString().split('T')[0];
+        }
+      }
+
+      await pool.query(
+        `INSERT INTO colaboradores 
+         (empresa_id, nome, cpf, matricula, cargo, setor, data_nascimento, data_admissao,
+          tipo_ultimo_aso, data_ultimo_aso, status_aptidao, data_proximo_periodico, email, telefone, ativo)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, TRUE)`,
+        [
+          empresaId,
+          c.nome.trim(),
+          c.cpf ? c.cpf.trim() : null,
+          c.matricula ? c.matricula.trim() : null,
+          c.cargo ? c.cargo.trim() : 'Geral',
+          c.setor ? c.setor.trim() : 'Operacional',
+          c.data_nascimento || null,
+          c.data_admissao || null,
+          c.tipo_ultimo_aso || 'Periódico',
+          c.data_ultimo_aso || null,
+          c.status_aptidao || 'Apto',
+          proximo,
+          c.email || null,
+          c.telefone || null
+        ]
+      );
+      importados++;
+    } catch (rowErr) {
+      erros.push(`Linha ${i + 1} (${c.nome}): ${rowErr.message}`);
+    }
+  }
+
+  return res.json({
+    message: `${importados} colaboradores importados com sucesso!`,
+    total_enviados: colaboradores.length,
+    importados,
+    erros
+  });
+});
+
+// --- SOLICITAÇÃO DE AGENDAMENTO DE EXAME PELO RH (ALIMENTA O KANBAN) ---
+app.post('/api/portal/solicitar-exame', clienteAuthMiddleware, async (req, res) => {
+  const empresaId = req.cliente.empresa_id;
+  const { colaborador_id, tipo_exame, data_preferencial, turno_preferencial, observacoes } = req.body;
+
+  if (!tipo_exame) {
+    return res.status(400).json({ error: 'Tipo de exame é obrigatório' });
+  }
+
+  try {
+    let colabNome = 'Novo Colaborador';
+    let colabCargo = '';
+    if (colaborador_id) {
+      const colabRes = await pool.query('SELECT nome, cargo FROM colaboradores WHERE id = $1 AND empresa_id = $2', [colaborador_id, empresaId]);
+      if (colabRes.rows.length > 0) {
+        colabNome = colabRes.rows[0].nome;
+        colabCargo = colabRes.rows[0].cargo || '';
+      }
+    }
+
+    const empRes = await pool.query('SELECT razao_social, nome_fantasia FROM empresas_clientes WHERE id = $1', [empresaId]);
+    const empNome = empRes.rows[0]?.nome_fantasia || empRes.rows[0]?.razao_social || 'Cliente';
+
+    const titulo = `Solicitação ASO ${tipo_exame.toUpperCase()} — ${colabNome} (${empNome})`;
+    const descricao = `Solicitação aberta pelo RH (${req.cliente.nome}) via Portal do Cliente.
+Colaborador: ${colabNome}
+Cargo: ${colabCargo || 'A definir'}
+Tipo de Exame: ${tipo_exame}
+Data Preferencial: ${data_preferencial || 'A combinar'}
+Turno: ${turno_preferencial || 'Manhã'}
+Observações RH: ${observacoes || 'Nenhuma'}`;
+
+    const insertRes = await pool.query(
+      `INSERT INTO demandas_kanban
+       (titulo, descricao, empresa_id, setor, prioridade, status_coluna, tipo_demanda, prazo_limite)
+       VALUES ($1, $2, $3, 'agendamento', 'media', 'triagem', 'agendamento_aso', $4)
+       RETURNING *`,
+      [titulo, descricao, empresaId, data_preferencial || null]
+    );
+
+    return res.status(201).json({
+      message: 'Solicitação de exame enviada com sucesso para a equipe de agendamento da VitaCare!',
+      demanda: insertRes.rows[0]
+    });
+  } catch (err) {
+    console.error('[Solicitar Exame Error]:', err);
+    return res.status(500).json({ error: 'Erro ao registrar solicitação de exame' });
+  }
+});
+
+// --- ADMINISTRAÇÃO: GERAR ACESSO AO PORTAL RH ---
+app.post('/api/clientes/:id/gerar-acesso-rh', authMiddleware, async (req, res) => {
+  const { id } = req.params;
+  const { nome, email, senha, cargo_rh, telefone_whatsapp } = req.body;
+
+  if (!email || !senha) {
+    return res.status(400).json({ error: 'E-mail e senha são obrigatórios' });
+  }
+
+  try {
+    const empCheck = await pool.query('SELECT id, razao_social, telefone_whatsapp FROM empresas_clientes WHERE id = $1', [id]);
+    if (empCheck.rows.length === 0) {
+      return res.status(404).json({ error: 'Empresa não encontrada' });
+    }
+
+    const salt = await bcrypt.genSalt(10);
+    const senhaHash = await bcrypt.hash(senha.trim(), salt);
+
+    // Se a empresa não tiver WhatsApp registrado, aproveita o do RH
+    if (telefone_whatsapp && !empCheck.rows[0].telefone_whatsapp) {
+      await pool.query('UPDATE empresas_clientes SET telefone_whatsapp = $1 WHERE id = $2', [telefone_whatsapp.trim(), id]);
+    }
+
+    const userCheck = await pool.query('SELECT id FROM usuarios_empresas WHERE LOWER(email) = LOWER($1)', [email.trim()]);
+    let usuarioFinal;
+
+    if (userCheck.rows.length > 0) {
+      // Atualiza usuário existente
+      const upd = await pool.query(
+        `UPDATE usuarios_empresas 
+         SET nome = $1, senha_hash = $2, cargo_rh = $3, telefone_whatsapp = $4, ativo = TRUE, empresa_id = $5
+         WHERE id = $6 RETURNING id, nome, email, cargo_rh, telefone_whatsapp`,
+        [nome ? nome.trim() : 'Gestor RH', senhaHash, cargo_rh || 'RH', telefone_whatsapp || null, id, userCheck.rows[0].id]
+      );
+      usuarioFinal = upd.rows[0];
+    } else {
+      // Cria novo usuário
+      const ins = await pool.query(
+        `INSERT INTO usuarios_empresas (empresa_id, nome, email, senha_hash, cargo_rh, telefone_whatsapp, ativo)
+         VALUES ($1, $2, $3, $4, $5, $6, TRUE)
+         RETURNING id, nome, email, cargo_rh, telefone_whatsapp`,
+        [id, nome ? nome.trim() : 'Gestor RH', email.trim(), senhaHash, cargo_rh || 'RH', telefone_whatsapp || null]
+      );
+      usuarioFinal = ins.rows[0];
+    }
+
+    return res.json({
+      message: 'Acesso ao Portal do Cliente configurado com sucesso!',
+      usuario: usuarioFinal,
+      portal_url: 'https://shinkosos.com.br/vitacare/portal'
+    });
+  } catch (err) {
+    console.error('[Gerar Acesso RH Error]:', err);
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+app.get('/api/clientes/:id/usuarios-rh', authMiddleware, async (req, res) => {
+  const { id } = req.params;
+  try {
+    const result = await pool.query(
+      `SELECT id, nome, email, cargo_rh, telefone_whatsapp, ativo, ultimo_login_at, created_at
+       FROM usuarios_empresas
+       WHERE empresa_id = $1
+       ORDER BY created_at DESC`,
+      [id]
+    );
+    return res.json(result.rows);
+  } catch (err) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+// --- MOTOR DE ALERTAS WHATSAPP: VARREDURA INTELIGENTE & CRON ---
+async function executarVarreduraAlertasWhatsApp({ enviarMensagens = false } = {}) {
+  const relatorio = {
+    data_execucao: new Date().toISOString(),
+    empresas_analisadas: 0,
+    alertas_laudos_gerados: 0,
+    alertas_periodicos_gerados: 0,
+    mensagens_disparadas: 0,
+    detalhes: []
+  };
+
+  try {
+    // 1. Busca todas as empresas ativas com telefone ou usuário cadastrado
+    const empresasRes = await pool.query(`
+      SELECT e.id, e.razao_social, e.nome_fantasia, e.cnpj, e.telefone_whatsapp,
+             u.telefone_whatsapp as rh_whatsapp, u.nome as rh_nome
+      FROM empresas_clientes e
+      LEFT JOIN usuarios_empresas u ON u.empresa_id = e.id AND u.ativo = TRUE
+      WHERE e.status = 'ativo'
+    `);
+
+    relatorio.empresas_analisadas = empresasRes.rows.length;
+
+    for (const emp of empresasRes.rows) {
+      const telefoneDestino = emp.rh_whatsapp || emp.telefone_whatsapp;
+      if (!telefoneDestino) continue;
+
+      const cleanPhone = telefoneDestino.replace(/[^0-9]/g, '');
+      if (cleanPhone.length < 10) continue;
+
+      const chatId = cleanPhone.includes('@') ? cleanPhone : `${cleanPhone.startsWith('55') ? cleanPhone : '55' + cleanPhone}@c.us`;
+
+      // a) Laudos a vencer nos próximos 60 dias ou vencidos
+      const laudosVencendo = await pool.query(
+        `SELECT id, tipo_documento, numero_laudo, data_vencimento, status_alerta
+         FROM vencimentos_documentos
+         WHERE empresa_id = $1 
+           AND data_vencimento <= CURRENT_DATE + INTERVAL '60 days'`,
+        [emp.id]
+      );
+
+      // b) Colaboradores com periódico a vencer nos próximos 30 dias
+      const periodicosVencendo = await pool.query(
+        `SELECT id, nome, cargo, setor, data_proximo_periodico
+         FROM colaboradores
+         WHERE empresa_id = $1 AND ativo = TRUE 
+           AND data_proximo_periodico <= CURRENT_DATE + INTERVAL '30 days'
+         ORDER BY data_proximo_periodico ASC`,
+        [emp.id]
+      );
+
+      // Se houver laudos ou periódicos a vencer, monta mensagem consolidada
+      if (laudosVencendo.rows.length > 0 || periodicosVencendo.rows.length > 0) {
+        // Verifica se já enviamos alerta para essa empresa nos últimos 7 dias
+        const logCheck = await pool.query(
+          `SELECT id FROM alertas_whatsapp_log 
+           WHERE empresa_id = $1 AND created_at >= CURRENT_DATE - INTERVAL '7 days'
+           LIMIT 1`,
+          [emp.id]
+        );
+
+        if (logCheck.rows.length > 0) {
+          continue; // Já notificado recentemente nesta semana
+        }
+
+        let texto = `*VitaCare SST — Acompanhamento de Prazos & Validades* 🩺\n`;
+        texto += `Olá, ${emp.rh_nome || 'Gestor RH'} da *${emp.nome_fantasia || emp.razao_social}*!\n\n`;
+
+        if (laudosVencendo.rows.length > 0) {
+          relatorio.alertas_laudos_gerados += laudosVencendo.rows.length;
+          texto += `📄 *Documentos & Laudos Técnicos a Vencer / Vencidos:*\n`;
+          laudosVencendo.rows.forEach(l => {
+            const dt = new Date(l.data_vencimento).toLocaleDateString('pt-BR');
+            texto += `• *${l.tipo_documento}*: Vencimento em ${dt} (${l.status_alerta.toUpperCase()})\n`;
+          });
+          texto += `\n`;
+        }
+
+        if (periodicosVencendo.rows.length > 0) {
+          relatorio.alertas_periodicos_gerados += periodicosVencendo.rows.length;
+          texto += `👥 *Exames Periódicos de Colaboradores a Renovar (Próximos 30 dias):*\n`;
+          periodicosVencendo.rows.slice(0, 5).forEach(c => {
+            const dt = new Date(c.data_proximo_periodico).toLocaleDateString('pt-BR');
+            texto += `• *${c.nome}* (${c.cargo || 'Operacional'}): Vence em ${dt}\n`;
+          });
+          if (periodicosVencendo.rows.length > 5) {
+            texto += `_... e mais ${periodicosVencendo.rows.length - 5} colaborador(es)._\n`;
+          }
+          texto += `\n`;
+        }
+
+        texto += `Acesse seu Portal do Cliente para consultar os laudos ou solicitar o agendamento em 1 clique:\n`;
+        texto += `🔗 https://shinkosos.com.br/vitacare/portal`;
+
+        let msgId = null;
+        if (enviarMensagens) {
+          try {
+            const resp = await fetch(`${WAHA_URL}/api/sendText`, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json', 'X-Api-Key': WAHA_API_KEY },
+              body: JSON.stringify({
+                session: 'sessao_agendamento',
+                chatId: chatId,
+                text: texto
+              })
+            });
+            const dataWaha = await resp.json();
+            msgId = dataWaha?.id || 'waha_sent';
+            relatorio.mensagens_disparadas++;
+          } catch (sendErr) {
+            console.warn(`[WAHA Alerta Error]: ${emp.razao_social}:`, sendErr.message);
+          }
+        }
+
+        // Registra log
+        await pool.query(
+          `INSERT INTO alertas_whatsapp_log 
+           (empresa_id, tipo_alerta, numero_destino, mensagem_enviada, status_envio, waha_message_id)
+           VALUES ($1, 'consolidado_semanal', $2, $3, $4, $5)`,
+          [emp.id, cleanPhone, texto, enviarMensagens ? 'enviado' : 'simulado', msgId]
+        );
+
+        relatorio.detalhes.push({
+          empresa: emp.razao_social,
+          telefone: cleanPhone,
+          laudos: laudosVencendo.rows.length,
+          periodicos: periodicosVencendo.rows.length,
+          status: enviarMensagens ? 'disparado' : 'simulado_ok'
+        });
+      }
+    }
+  } catch (err) {
+    console.error('[Varredura Alertas Error]:', err);
+    relatorio.erro = err.message;
+  }
+
+  return relatorio;
+}
+
+// Endpoint para acionar varredura manualmente
+app.post('/api/admin/alertas/executar-varredura', authMiddleware, adminMiddleware, async (req, res) => {
+  const { enviar_whatsapp } = req.body;
+  const relatorio = await executarVarreduraAlertasWhatsApp({ enviarMensagens: !!enviar_whatsapp });
+  return res.json(relatorio);
+});
+
+// Histórico de Alertas
+app.get('/api/admin/alertas/historico', authMiddleware, adminMiddleware, async (req, res) => {
+  try {
+    const result = await pool.query(
+      `SELECT a.*, e.razao_social as empresa_nome, e.cnpj as empresa_cnpj
+       FROM alertas_whatsapp_log a
+       LEFT JOIN empresas_clientes e ON a.empresa_id = e.id
+       ORDER BY a.created_at DESC
+       LIMIT 50`
+    );
+    return res.json(result.rows);
+  } catch (err) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+// Scheduler Nativo sem dependência extra (roda a cada 30min e executa às 08:00 BRT = 11:00 UTC)
+let ultimoDiaExecutado = '';
+setInterval(async () => {
+  const agora = new Date();
+  const diaAtual = agora.toISOString().split('T')[0];
+  const horaUTC = agora.getUTCHours(); // 11 UTC = 08:00 Horário de Brasília (BRT)
+
+  if (horaUTC === 11 && ultimoDiaExecutado !== diaAtual) {
+    ultimoDiaExecutado = diaAtual;
+    console.log(`[Cron Alertas WhatsApp]: Iniciando varredura diária das 08:00 BRT (${diaAtual})...`);
+    // Se AUTO_RESPOSTA_ATIVA for true ou configurado, dispara real; senão simula/registra
+    const resCron = await executarVarreduraAlertasWhatsApp({ enviarMensagens: AUTO_RESPOSTA_ATIVA });
+    console.log(`[Cron Alertas WhatsApp]: Concluído. Empresas alertadas: ${resCron.detalhes?.length || 0}`);
+  }
+}, 30 * 60 * 1000); // Checa a cada 30 min
 
 // Fallback para SPA
 app.get('*', (req, res) => {
