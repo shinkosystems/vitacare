@@ -1958,14 +1958,14 @@ async function carregarClientes() {
 function filtrarStatusClientes(status) {
   filtroStatusClientesAtual = status;
   
-  // Atualiza classes dos botões segmentados
+  // Atualiza classes dos botões segmentados (Apple Segmented Control HIG)
   ['todos', 'vencido', 'alerta_15d', 'alerta_30d', 'normal'].forEach(s => {
     const btn = document.getElementById(`filtro-cliente-${s}`);
     if (!btn) return;
     if (s === status) {
-      btn.className = 'px-3 py-1 rounded-lg text-xs font-semibold bg-white text-[#1d1d1f] shadow-xs transition';
+      btn.className = 'flex-1 min-w-[65px] py-1 px-2 rounded-lg text-xs font-semibold bg-white text-[#1d1d1f] shadow-xs transition text-center whitespace-nowrap';
     } else {
-      btn.className = 'px-3 py-1 rounded-lg text-xs font-medium text-[#86868b] hover:text-[#1d1d1f] transition';
+      btn.className = 'flex-1 min-w-[65px] py-1 px-2 rounded-lg text-xs font-medium text-[#86868b] hover:text-[#1d1d1f] transition text-center whitespace-nowrap';
     }
   });
 

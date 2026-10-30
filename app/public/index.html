@@ -679,62 +679,67 @@
     <main id="clientes-section" class="flex-1 flex flex-col min-h-0 bg-[#f5f5f7] p-3 sm:p-6 pb-24 md:pb-6 overflow-y-auto hidden space-y-4">
         
         <!-- Toolbar Apple HIG -->
-        <div class="bg-white border border-[#e5e5ea] rounded-2xl p-4 sm:p-5 shadow-xs flex flex-col gap-3.5">
-          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div class="flex items-center gap-2.5">
-              <div class="w-8 h-8 rounded-xl bg-blue-50 text-[#0071e3] border border-blue-200/60 flex items-center justify-center shadow-2xs shrink-0">
-                <i data-feather="briefcase" class="w-4 h-4"></i>
+        <div class="bg-white border border-[#e5e5ea] rounded-2xl p-4 sm:p-5 shadow-xs space-y-3.5">
+          <!-- Linha 1: Título & Ação Primária Apple HIG (Sempre alinhados no topo sem quebra) -->
+          <div class="flex items-center justify-between gap-3">
+            <div class="flex items-center gap-2.5 sm:gap-3 min-w-0">
+              <div class="w-9 h-9 sm:w-10 sm:h-10 rounded-2xl bg-blue-50 text-[#0071e3] border border-blue-200/60 flex items-center justify-center shadow-2xs shrink-0">
+                <i data-feather="briefcase" class="w-4 h-4 sm:w-5 sm:h-5"></i>
               </div>
-              <div>
-                <h2 class="text-sm sm:text-base font-bold text-[#1d1d1f] tracking-tight">Catálogo de Empresas Clientes</h2>
-                <p class="text-[11px] text-[#86868b]"><span id="clientes-contador-total" class="font-bold text-[#0071e3]">199</span> empresas ativas com laudos PGR e PCMSO</p>
+              <div class="min-w-0">
+                <div class="flex items-center gap-2">
+                  <h2 class="text-sm sm:text-base font-bold text-[#1d1d1f] tracking-tight truncate">Catálogo de Empresas</h2>
+                  <span id="clientes-contador-total" class="px-2 py-0.5 rounded-full text-[10px] sm:text-xs font-bold bg-blue-50 text-[#0071e3] border border-blue-200/60">199</span>
+                </div>
+                <p class="text-[11px] text-[#86868b] truncate hidden sm:block">Empresas ativas com laudos PGR e PCMSO vigentes</p>
               </div>
             </div>
 
-            <!-- Botão Cadastrar Nova Empresa + Ordenação -->
-            <div class="flex items-center gap-2.5 self-end sm:self-auto">
-              <button onclick="abrirModalNovaEmpresa()" 
-                class="px-3.5 py-1.5 bg-[#0071e3] hover:bg-[#0077ed] text-white text-xs font-bold rounded-xl shadow-2xs transition flex items-center gap-1.5 active:scale-95 whitespace-nowrap">
-                <i data-feather="plus" class="w-3.5 h-3.5"></i>
-                <span>+ Nova Empresa</span>
-              </button>
-
-              <div class="flex items-center gap-2">
-                <span class="text-xs text-[#86868b] font-medium hidden sm:inline">Ordenar:</span>
-                <select id="clientes-ordenar" onchange="carregarClientes()" 
-                  class="bg-[#ebebed] text-[#1d1d1f] text-xs font-semibold px-3 py-1.5 rounded-xl border border-[#e5e5ea] shadow-2xs focus:outline-none focus:ring-2 focus:ring-[#0071e3]">
-                  <option value="nome_asc">Nome (A–Z)</option>
-                  <option value="nome_desc">Nome (Z–A)</option>
-                  <option value="vencimento_urgente">Vencimento (Mais Urgente)</option>
-                  <option value="vencimento_distante">Vencimento (Mais Distante)</option>
-                </select>
-              </div>
-            </div>
+            <!-- Botão Primário Apple: trailing edge, touch-target 36px, sem duplicação de '+' -->
+            <button onclick="abrirModalNovaEmpresa()" title="Cadastrar Nova Empresa"
+              class="h-9 px-3 sm:px-4 bg-[#0071e3] hover:bg-[#0077ed] text-white text-xs font-semibold rounded-full sm:rounded-xl shadow-xs transition flex items-center justify-center gap-1.5 active:scale-95 shrink-0">
+              <i data-feather="plus" class="w-4 h-4 stroke-[2.5]"></i>
+              <span class="hidden sm:inline font-semibold">Nova Empresa</span>
+            </button>
           </div>
 
-          <!-- Campo de Busca + Filtros Segmentados -->
-          <div class="flex flex-col lg:flex-row items-stretch lg:items-center gap-2.5">
+          <!-- Linha 2: Busca + Ordenação Integrada (Apple Search & Sort Bar) -->
+          <div class="flex items-center gap-2">
             <!-- Input Busca -->
             <div class="relative flex-1">
               <i data-feather="search" class="w-4 h-4 text-[#86868b] absolute left-3.5 top-1/2 -translate-y-1/2"></i>
               <input type="text" id="clientes-busca" oninput="debounceBuscarClientes()"
                 placeholder="Buscar por Razão Social, Nome Fantasia ou CNPJ..."
-                class="w-full bg-[#fbfbfd] border border-[#e5e5ea] rounded-xl pl-9 pr-4 py-2 text-xs text-[#1d1d1f] placeholder:text-[#86868b] focus:outline-none focus:ring-2 focus:ring-[#0071e3] focus:border-transparent transition">
+                class="w-full bg-[#fbfbfd] border border-[#e5e5ea] rounded-xl pl-9 pr-3.5 py-2 text-xs text-[#1d1d1f] placeholder:text-[#86868b] focus:outline-none focus:ring-2 focus:ring-[#0071e3] focus:border-transparent transition">
             </div>
 
-            <!-- Filtro Segmentado de Status -->
-            <div class="flex items-center bg-[#ebebed] p-1 rounded-xl border border-[#e5e5ea] overflow-x-auto shrink-0">
-              <button onclick="filtrarStatusClientes('todos')" id="filtro-cliente-todos"
-                class="px-3 py-1 rounded-lg text-xs font-semibold bg-white text-[#1d1d1f] shadow-xs transition">Todos</button>
-              <button onclick="filtrarStatusClientes('vencido')" id="filtro-cliente-vencido"
-                class="px-3 py-1 rounded-lg text-xs font-medium text-[#86868b] hover:text-[#1d1d1f] transition">Vencidos</button>
-              <button onclick="filtrarStatusClientes('alerta_15d')" id="filtro-cliente-alerta_15d"
-                class="px-3 py-1 rounded-lg text-xs font-medium text-[#86868b] hover:text-[#1d1d1f] transition">Alerta 15D</button>
-              <button onclick="filtrarStatusClientes('alerta_30d')" id="filtro-cliente-alerta_30d"
-                class="px-3 py-1 rounded-lg text-xs font-medium text-[#86868b] hover:text-[#1d1d1f] transition">Alerta 30D</button>
-              <button onclick="filtrarStatusClientes('normal')" id="filtro-cliente-normal"
-                class="px-3 py-1 rounded-lg text-xs font-medium text-[#86868b] hover:text-[#1d1d1f] transition">Vigentes</button>
+            <!-- Menu de Ordenação Compacto Apple (Pull-down HIG) -->
+            <div class="relative shrink-0">
+              <select id="clientes-ordenar" onchange="carregarClientes()" 
+                class="appearance-none bg-[#fbfbfd] hover:bg-[#ebebed] text-[#1d1d1f] text-xs font-semibold pl-3 pr-7 py-2 rounded-xl border border-[#e5e5ea] shadow-2xs focus:outline-none focus:ring-2 focus:ring-[#0071e3] cursor-pointer transition">
+                <option value="nome_asc">Nome (A–Z)</option>
+                <option value="nome_desc">Nome (Z–A)</option>
+                <option value="vencimento_urgente">Mais Urgentes</option>
+                <option value="vencimento_distante">Mais Distantes</option>
+              </select>
+              <div class="pointer-events-none absolute inset-y-0 right-0 flex items-center px-2 text-[#86868b]">
+                <i data-feather="chevron-down" class="w-3.5 h-3.5"></i>
+              </div>
             </div>
+          </div>
+
+          <!-- Linha 3: Filtro Segmentado de Status (Apple Segmented Control HIG) -->
+          <div class="flex items-center bg-[#ebebed] p-1 rounded-xl border border-[#e5e5ea] overflow-x-auto">
+            <button onclick="filtrarStatusClientes('todos')" id="filtro-cliente-todos"
+              class="flex-1 min-w-[65px] py-1 px-2 rounded-lg text-xs font-semibold bg-white text-[#1d1d1f] shadow-xs transition text-center whitespace-nowrap">Todos</button>
+            <button onclick="filtrarStatusClientes('vencido')" id="filtro-cliente-vencido"
+              class="flex-1 min-w-[65px] py-1 px-2 rounded-lg text-xs font-medium text-[#86868b] hover:text-[#1d1d1f] transition text-center whitespace-nowrap">Vencidos</button>
+            <button onclick="filtrarStatusClientes('alerta_15d')" id="filtro-cliente-alerta_15d"
+              class="flex-1 min-w-[65px] py-1 px-2 rounded-lg text-xs font-medium text-[#86868b] hover:text-[#1d1d1f] transition text-center whitespace-nowrap">Alerta 15D</button>
+            <button onclick="filtrarStatusClientes('alerta_30d')" id="filtro-cliente-alerta_30d"
+              class="flex-1 min-w-[65px] py-1 px-2 rounded-lg text-xs font-medium text-[#86868b] hover:text-[#1d1d1f] transition text-center whitespace-nowrap">Alerta 30D</button>
+            <button onclick="filtrarStatusClientes('normal')" id="filtro-cliente-normal"
+              class="flex-1 min-w-[65px] py-1 px-2 rounded-lg text-xs font-medium text-[#86868b] hover:text-[#1d1d1f] transition text-center whitespace-nowrap">Vigentes</button>
           </div>
         </div>
 
