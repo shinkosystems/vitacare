@@ -1493,140 +1493,231 @@
   </div>
 
   <!-- ========================================================================= -->
-  <!-- MODAL: DETALHES COMPLETOS DA EMPRESA CLIENTE (APPLE HIG SLIDE-OVER) -->
+  <!-- TELA CHEIA: DETALHES COMPLETOS DA EMPRESA CLIENTE (APPLE FULL-SCREEN VIEW) -->
   <!-- ========================================================================= -->
-  <div id="modal-cliente-detalhes" class="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-xl flex items-center justify-center p-2 sm:p-6 hidden transition-all"
-    onclick="if(event.target === this) fecharModalClienteDetalhes()">
-    <div class="w-full max-w-4xl bg-white border border-black/[0.08] rounded-[24px] shadow-[0_24px_70px_rgba(0,0,0,0.2)] flex flex-col max-h-[92vh] overflow-hidden">
-      
-      <!-- Cabeçalho Apple Toolbar -->
-      <div class="px-5 sm:px-6 py-4 border-b border-[#e5e5ea]/80 bg-[#fbfbfd]/90 backdrop-blur-md flex items-center justify-between shrink-0">
-        <div class="flex items-center gap-3 min-w-0">
-          <div class="w-10 h-10 rounded-2xl bg-blue-50 text-[#0071e3] border border-blue-200/60 flex items-center justify-center shadow-2xs shrink-0 font-bold text-sm">
-            <span id="detalhe-empresa-iniciais">EC</span>
-          </div>
-          <div class="min-w-0">
-            <div class="flex items-center gap-2 flex-wrap">
-              <h3 id="detalhe-empresa-nome" class="text-sm sm:text-base font-bold text-[#1d1d1f] tracking-tight truncate leading-tight">Nome da Empresa</h3>
-              <span id="detalhe-empresa-status-badge" class="text-[10px] font-bold px-2 py-0.5 rounded-full border bg-emerald-50 text-emerald-700 border-emerald-200/60">ATIVO</span>
-            </div>
-            <p id="detalhe-empresa-cnpj" class="text-[11px] text-[#86868b] mt-0.5 font-mono">00.000.000/0001-00</p>
-          </div>
+  <div id="modal-cliente-detalhes" class="fixed inset-0 z-50 bg-[#f5f5f7] flex flex-col overflow-hidden hidden transition-all">
+    
+    <!-- Header Fixo Superior (Apple Navigation Bar HIG) -->
+    <header class="bg-white/95 backdrop-blur-xl border-b border-[#e5e5ea] px-3.5 sm:px-6 md:px-8 py-3 flex items-center justify-between shrink-0 shadow-2xs z-20">
+      <div class="flex items-center gap-2.5 sm:gap-4 min-w-0">
+        <!-- Botão Voltar -->
+        <button onclick="fecharModalClienteDetalhes()" 
+          class="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#ebebed] hover:bg-[#e0e0e6] text-[#1d1d1f] text-xs font-semibold shadow-2xs transition active:scale-95 shrink-0">
+          <i data-feather="arrow-left" class="w-4 h-4 text-[#0071e3]"></i>
+          <span>Voltar</span>
+        </button>
+
+        <div class="h-5 w-px bg-[#e5e5ea] hidden sm:block"></div>
+
+        <!-- Avatar / Iniciais Squircle -->
+        <div class="w-9 h-9 sm:w-10 sm:h-10 rounded-2xl bg-blue-50 text-[#0071e3] border border-blue-200/60 flex items-center justify-center shadow-2xs shrink-0 font-bold text-xs sm:text-sm">
+          <span id="detalhe-empresa-iniciais">EC</span>
         </div>
-        <button onclick="fecharModalClienteDetalhes()" title="Fechar (Esc)"
-          class="w-8 h-8 rounded-full bg-[#ebebed] hover:bg-[#e0e0e6] text-[#86868b] hover:text-[#1d1d1f] flex items-center justify-center transition-all active:scale-95 shadow-2xs shrink-0">
+
+        <!-- Título e Subtítulo -->
+        <div class="min-w-0">
+          <div class="flex items-center gap-2 flex-wrap">
+            <h2 id="detalhe-empresa-nome" class="text-sm sm:text-base md:text-lg font-bold text-[#1d1d1f] tracking-tight truncate leading-tight">Nome da Empresa</h2>
+            <span id="detalhe-empresa-status-badge" class="text-[10px] font-bold px-2 py-0.5 rounded-full border bg-emerald-50 text-emerald-700 border-emerald-200/60">ATIVO</span>
+          </div>
+          <p id="detalhe-empresa-cnpj" class="text-[11px] text-[#86868b] mt-0.5 font-mono truncate">00.000.000/0001-00</p>
+        </div>
+      </div>
+
+      <!-- Ações Direitas -->
+      <div class="flex items-center gap-2 shrink-0">
+        <button onclick="fecharModalClienteDetalhes()" title="Fechar Tela Cheia (Esc)"
+          class="w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-[#ebebed] hover:bg-[#e0e0e6] text-[#86868b] hover:text-[#1d1d1f] flex items-center justify-center transition-all active:scale-95 shadow-2xs">
           <i data-feather="x" class="w-4 h-4"></i>
         </button>
       </div>
+    </header>
 
-      <!-- Abas Segmentadas do Cliente (Apple Segmented Control) -->
-      <div class="px-5 sm:px-6 py-2.5 bg-[#fbfbfd] border-b border-[#e5e5ea] flex items-center overflow-x-auto shrink-0">
-        <div class="flex items-center bg-[#ebebed] p-1 rounded-xl border border-[#e5e5ea] w-full sm:w-auto">
+    <!-- Sub-Barra de Navegação: Segmented Control Apple HIG -->
+    <div class="bg-white border-b border-[#e5e5ea] px-3.5 sm:px-6 md:px-8 py-2 shrink-0 overflow-x-auto shadow-2xs z-10">
+      <div class="max-w-7xl mx-auto flex items-center justify-between gap-3">
+        <div class="flex items-center bg-[#ebebed] p-1 rounded-xl border border-[#e5e5ea] overflow-x-auto shrink-0 w-full sm:w-auto">
           <button id="tab-btn-cliente-laudos" onclick="trocarAbaClienteDetalhe('laudos')"
-            class="flex-1 sm:flex-initial px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-white text-[#1d1d1f] shadow-xs flex items-center justify-center gap-1.5 transition">
+            class="flex-1 sm:flex-initial px-3 sm:px-4 py-1.5 rounded-lg text-xs font-semibold bg-white text-[#1d1d1f] shadow-xs flex items-center justify-center gap-1.5 transition whitespace-nowrap">
             <i data-feather="file-text" class="w-3.5 h-3.5 text-[#0071e3]"></i>
             <span>Laudos & Programas</span>
+            <span id="tab-badge-laudos" class="px-1.5 py-0.2 rounded-full text-[10px] font-bold bg-blue-50 text-[#0071e3]">0</span>
           </button>
           <button id="tab-btn-cliente-calendario" onclick="trocarAbaClienteDetalhe('calendario')"
-            class="flex-1 sm:flex-initial px-3.5 py-1.5 rounded-lg text-xs font-medium text-[#86868b] hover:text-[#1d1d1f] flex items-center justify-center gap-1.5 transition">
+            class="flex-1 sm:flex-initial px-3 sm:px-4 py-1.5 rounded-lg text-xs font-medium text-[#86868b] hover:text-[#1d1d1f] flex items-center justify-center gap-1.5 transition whitespace-nowrap">
             <i data-feather="calendar" class="w-3.5 h-3.5"></i>
-            <span>Calendário</span>
+            <span>Calendário & Prazos</span>
           </button>
           <button id="tab-btn-cliente-colaboradores" onclick="trocarAbaClienteDetalhe('colaboradores')"
-            class="flex-1 sm:flex-initial px-3.5 py-1.5 rounded-lg text-xs font-medium text-[#86868b] hover:text-[#1d1d1f] flex items-center justify-center gap-1.5 transition">
+            class="flex-1 sm:flex-initial px-3 sm:px-4 py-1.5 rounded-lg text-xs font-medium text-[#86868b] hover:text-[#1d1d1f] flex items-center justify-center gap-1.5 transition whitespace-nowrap">
             <i data-feather="users" class="w-3.5 h-3.5"></i>
             <span>Colaboradores (ASOs)</span>
+            <span id="tab-badge-colaboradores" class="px-1.5 py-0.2 rounded-full text-[10px] font-bold bg-[#dedede] text-[#86868b]">0</span>
           </button>
           <button id="tab-btn-cliente-whatsapp" onclick="trocarAbaClienteDetalhe('whatsapp')"
-            class="flex-1 sm:flex-initial px-3.5 py-1.5 rounded-lg text-xs font-medium text-[#86868b] hover:text-[#1d1d1f] flex items-center justify-center gap-1.5 transition">
+            class="flex-1 sm:flex-initial px-3 sm:px-4 py-1.5 rounded-lg text-xs font-medium text-[#86868b] hover:text-[#1d1d1f] flex items-center justify-center gap-1.5 transition whitespace-nowrap">
             <i data-feather="message-square" class="w-3.5 h-3.5"></i>
             <span>WhatsApp</span>
+            <span id="tab-badge-whatsapp" class="px-1.5 py-0.2 rounded-full text-[10px] font-bold bg-[#dedede] text-[#86868b]">0</span>
           </button>
         </div>
       </div>
+    </div>
 
-      <!-- Conteúdo das Abas (Scrollável) -->
-      <div class="flex-1 p-5 sm:p-6 overflow-y-auto space-y-4">
-        
-        <!-- Aba 1: Laudos & Programas -->
-        <div id="cliente-aba-laudos" class="space-y-4">
-          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3" id="detalhe-cliente-cards-laudos">
+    <!-- Área de Conteúdo Scrollável em Tela Cheia -->
+    <main class="flex-1 overflow-y-auto p-3.5 sm:p-6 md:p-8 space-y-6 pb-24">
+      <div class="max-w-7xl mx-auto space-y-6">
+
+        <!-- 4 Cards de Resumo Executivo da Empresa -->
+        <div class="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+          <div class="p-3.5 sm:p-4 bg-white border border-[#e5e5ea] rounded-2xl shadow-2xs space-y-1">
+            <span class="text-[11px] font-medium text-[#86868b] flex items-center gap-1.5">
+              <i data-feather="shield" class="w-3.5 h-3.5 text-[#0071e3]"></i> Grau de Risco
+            </span>
+            <div id="kpi-detalhe-grau-risco" class="text-base sm:text-xl font-bold text-[#1d1d1f]">Grau 1</div>
+            <div class="text-[10px] text-[#86868b]">Classificação NR-04</div>
+          </div>
+
+          <div class="p-3.5 sm:p-4 bg-white border border-[#e5e5ea] rounded-2xl shadow-2xs space-y-1">
+            <span class="text-[11px] font-medium text-[#86868b] flex items-center gap-1.5">
+              <i data-feather="file-text" class="w-3.5 h-3.5 text-blue-500"></i> PGR Vigência
+            </span>
+            <div id="kpi-detalhe-pgr-venc" class="text-base sm:text-xl font-bold text-[#1d1d1f]">—</div>
+            <div id="kpi-detalhe-pgr-status" class="text-[10px] text-[#86868b]">Status</div>
+          </div>
+
+          <div class="p-3.5 sm:p-4 bg-white border border-[#e5e5ea] rounded-2xl shadow-2xs space-y-1">
+            <span class="text-[11px] font-medium text-[#86868b] flex items-center gap-1.5">
+              <i data-feather="heart" class="w-3.5 h-3.5 text-rose-500"></i> PCMSO Vigência
+            </span>
+            <div id="kpi-detalhe-pcmso-venc" class="text-base sm:text-xl font-bold text-[#1d1d1f]">—</div>
+            <div id="kpi-detalhe-pcmso-status" class="text-[10px] text-[#86868b]">Status</div>
+          </div>
+
+          <div class="p-3.5 sm:p-4 bg-white border border-[#e5e5ea] rounded-2xl shadow-2xs space-y-1">
+            <span class="text-[11px] font-medium text-[#86868b] flex items-center gap-1.5">
+              <i data-feather="users" class="w-3.5 h-3.5 text-emerald-600"></i> Colaboradores
+            </span>
+            <div id="kpi-detalhe-colaboradores" class="text-base sm:text-xl font-bold text-[#1d1d1f]">0</div>
+            <div class="text-[10px] text-[#86868b]">Vínculos ativos</div>
+          </div>
+        </div>
+
+        <!-- ABA 1: LAUDOS & PROGRAMAS -->
+        <div id="cliente-aba-laudos" class="space-y-6">
+          <!-- Cards Destaque: PGR & PCMSO -->
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-4" id="detalhe-cliente-cards-laudos">
             <!-- Injetado dinamicamente -->
           </div>
-          <div class="border border-[#e5e5ea] rounded-2xl overflow-hidden bg-white shadow-2xs">
-            <div class="p-3.5 bg-[#fbfbfd] border-b border-[#e5e5ea] text-xs font-bold text-[#1d1d1f] flex items-center gap-2">
-              <i data-feather="archive" class="w-4 h-4 text-[#0071e3]"></i>
-              <span>Histórico de Laudos Registrados</span>
+
+          <!-- Histórico Completo de Laudos -->
+          <div class="bg-white border border-[#e5e5ea] rounded-2xl shadow-xs overflow-hidden">
+            <div class="p-4 sm:p-5 bg-[#fbfbfd] border-b border-[#e5e5ea] flex items-center justify-between">
+              <div class="flex items-center gap-2">
+                <div class="w-7 h-7 rounded-lg bg-blue-50 text-[#0071e3] border border-blue-200/60 flex items-center justify-center shadow-2xs">
+                  <i data-feather="archive" class="w-3.5 h-3.5"></i>
+                </div>
+                <h3 class="text-xs sm:text-sm font-bold text-[#1d1d1f]">Histórico de Laudos Registrados no Acervo</h3>
+              </div>
             </div>
-            <div class="overflow-x-auto">
+
+            <!-- Tabela Desktop -->
+            <div class="hidden sm:block overflow-x-auto">
               <table class="w-full text-left text-xs">
-                <thead class="bg-[#fbfbfd] text-[11px] font-semibold text-[#86868b] border-b border-[#e5e5ea]">
+                <thead class="bg-[#fbfbfd] text-[11px] font-semibold text-[#86868b] uppercase tracking-wider border-b border-[#e5e5ea]">
                   <tr>
-                    <th class="px-4 py-2.5">Tipo</th>
-                    <th class="px-4 py-2.5">Arquivo / Laudo</th>
-                    <th class="px-4 py-2.5">Emissão</th>
-                    <th class="px-4 py-2.5">Vencimento</th>
-                    <th class="px-4 py-2.5 text-center">Status</th>
+                    <th class="px-5 py-3">Tipo de Documento</th>
+                    <th class="px-5 py-3">Nome do Arquivo / Registro</th>
+                    <th class="px-5 py-3">Data Emissão</th>
+                    <th class="px-5 py-3">Data Vencimento</th>
+                    <th class="px-5 py-3 text-center">Status de Alerta</th>
                   </tr>
                 </thead>
                 <tbody id="detalhe-cliente-tabela-laudos" class="divide-y divide-[#f2f2f7]">
                 </tbody>
               </table>
             </div>
+
+            <!-- Lista Mobile Apple Inset -->
+            <div id="detalhe-cliente-lista-laudos-mobile" class="sm:hidden divide-y divide-[#f2f2f7]">
+            </div>
           </div>
         </div>
 
-        <!-- Aba 2: Calendário & Linha do Tempo -->
-        <div id="cliente-aba-calendario" class="space-y-3 hidden">
-          <div class="p-4 bg-blue-50/60 border border-blue-200/60 rounded-2xl flex items-center gap-3 text-xs text-[#0071e3]">
+        <!-- ABA 2: CALENDÁRIO & PRAZOS -->
+        <div id="cliente-aba-calendario" class="space-y-4 hidden">
+          <div class="p-4 bg-blue-50/70 border border-blue-200/70 rounded-2xl flex items-center gap-3 text-xs text-[#0071e3] shadow-2xs">
             <i data-feather="info" class="w-4 h-4 shrink-0"></i>
-            <span>Linha do tempo consolidada de renovações de documentos e exames periódicos programados.</span>
+            <span>Linha do tempo consolidada de renovações de documentos e exames periódicos programados por ordem de vencimento.</span>
           </div>
           <div id="detalhe-cliente-timeline" class="space-y-3">
             <!-- Injetado dinamicamente -->
           </div>
         </div>
 
-        <!-- Aba 3: Colaboradores Atendidos -->
-        <div id="cliente-aba-colaboradores" class="space-y-3 hidden">
-          <div class="flex items-center justify-between">
-            <h4 class="text-xs font-bold text-[#1d1d1f]">Quadro de Colaboradores & ASOs</h4>
-            <span id="detalhe-cliente-total-colab" class="text-[11px] text-[#86868b] font-semibold">3 colaboradores</span>
+        <!-- ABA 3: COLABORADORES & ASOS -->
+        <div id="cliente-aba-colaboradores" class="space-y-4 hidden">
+          <div class="bg-white border border-[#e5e5ea] rounded-2xl p-4 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div>
+              <h3 class="text-xs sm:text-sm font-bold text-[#1d1d1f]">Quadro de Colaboradores & Atestados de Saúde Ocupacional</h3>
+              <p class="text-[11px] text-[#86868b]"><span id="detalhe-cliente-total-colab" class="font-bold text-[#0071e3]">0</span> colaboradores vinculados</p>
+            </div>
+            <!-- Campo de Busca de Colaborador -->
+            <div class="relative w-full sm:w-72">
+              <i data-feather="search" class="w-3.5 h-3.5 text-[#86868b] absolute left-3 top-1/2 -translate-y-1/2"></i>
+              <input type="text" id="busca-colaborador-detalhe" oninput="filtrarColaboradoresDetalhe()"
+                placeholder="Buscar por colaborador ou cargo..."
+                class="w-full bg-[#fbfbfd] border border-[#e5e5ea] rounded-xl pl-8 pr-3 py-1.5 text-xs text-[#1d1d1f] placeholder:text-[#86868b] focus:outline-none focus:ring-2 focus:ring-[#0071e3]">
+            </div>
           </div>
-          <div class="border border-[#e5e5ea] rounded-2xl overflow-hidden bg-white shadow-2xs">
-            <div class="overflow-x-auto">
+
+          <div class="bg-white border border-[#e5e5ea] rounded-2xl shadow-xs overflow-hidden">
+            <!-- Tabela Desktop -->
+            <div class="hidden sm:block overflow-x-auto">
               <table class="w-full text-left text-xs">
-                <thead class="bg-[#fbfbfd] text-[11px] font-semibold text-[#86868b] border-b border-[#e5e5ea]">
+                <thead class="bg-[#fbfbfd] text-[11px] font-semibold text-[#86868b] uppercase tracking-wider border-b border-[#e5e5ea]">
                   <tr>
-                    <th class="px-4 py-2.5">Colaborador</th>
-                    <th class="px-4 py-2.5">CPF</th>
-                    <th class="px-4 py-2.5">Cargo / Setor</th>
-                    <th class="px-4 py-2.5">Último ASO</th>
-                    <th class="px-4 py-2.5">Data ASO</th>
-                    <th class="px-4 py-2.5 text-center">Aptidão</th>
+                    <th class="px-5 py-3">Nome do Colaborador</th>
+                    <th class="px-4 py-3">CPF</th>
+                    <th class="px-5 py-3">Cargo / Setor</th>
+                    <th class="px-4 py-3">Tipo Último ASO</th>
+                    <th class="px-4 py-3">Data ASO</th>
+                    <th class="px-4 py-3 text-center">Aptidão</th>
                   </tr>
                 </thead>
                 <tbody id="detalhe-cliente-tabela-colaboradores" class="divide-y divide-[#f2f2f7]">
                 </tbody>
               </table>
             </div>
+
+            <!-- Lista Mobile Apple Inset -->
+            <div id="detalhe-cliente-lista-colaboradores-mobile" class="sm:hidden divide-y divide-[#f2f2f7]">
+            </div>
           </div>
         </div>
 
-        <!-- Aba 4: Conversas WhatsApp -->
-        <div id="cliente-aba-whatsapp" class="space-y-3 hidden">
-          <div class="flex items-center justify-between">
-            <h4 class="text-xs font-bold text-[#1d1d1f]">Histórico de Conversas com Esta Empresa</h4>
-            <span id="detalhe-cliente-total-conv" class="text-[11px] text-[#86868b] font-semibold">0 conversas</span>
+        <!-- ABA 4: WHATSAPP & HISTÓRICO -->
+        <div id="cliente-aba-whatsapp" class="space-y-4 hidden">
+          <div class="bg-white border border-[#e5e5ea] rounded-2xl p-4 shadow-xs flex items-center justify-between">
+            <div class="flex items-center gap-2">
+              <div class="w-7 h-7 rounded-lg bg-emerald-50 text-emerald-700 border border-emerald-200/60 flex items-center justify-center shadow-2xs">
+                <i data-feather="message-square" class="w-3.5 h-3.5"></i>
+              </div>
+              <div>
+                <h3 class="text-xs sm:text-sm font-bold text-[#1d1d1f]">Histórico de Conversas via WhatsApp</h3>
+                <p class="text-[11px] text-[#86868b]"><span id="detalhe-cliente-total-conv" class="font-bold text-[#0071e3]">0</span> atendimentos vinculados a esta empresa</p>
+              </div>
+            </div>
           </div>
-          <div id="detalhe-cliente-lista-conversas" class="space-y-2">
+
+          <div id="detalhe-cliente-lista-conversas" class="space-y-2.5">
             <!-- Injetado dinamicamente -->
           </div>
         </div>
 
       </div>
+    </main>
 
-    </div>
   </div>
 
   <!-- ========================================================================= -->

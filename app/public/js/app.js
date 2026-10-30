@@ -2079,8 +2079,10 @@ function obterBadgeStatusDocumento(status, vencimento, mobile = false) {
 }
 
 // ------------------------------------------------------------------------------
-// MODAL DE DETALHES DO CLIENTE (SLIDE-OVER / 4 ABAS APPLE HIG)
+// MODAL DE DETALHES DO CLIENTE (TELA CHEIA APPLE HIG)
 // ------------------------------------------------------------------------------
+let colaboradoresDetalhesCache = [];
+
 async function abrirModalClienteDetalhes(id) {
   const modal = document.getElementById('modal-cliente-detalhes');
   if (!modal) return;
@@ -2097,12 +2099,54 @@ async function abrirModalClienteDetalhes(id) {
     clienteDetalhesAtivo = data;
 
     const { empresa, laudos, conversas, colaboradores } = data;
+    colaboradoresDetalhesCache = colaboradores || [];
 
     // Cabeçalho
-    document.getElementById('detalhe-empresa-iniciais').textContent = obterIniciais(empresa.nome_fantasia || empresa.razao_social);
-    document.getElementById('detalhe-empresa-nome').textContent = empresa.nome_fantasia || empresa.razao_social;
-    document.getElementById('detalhe-empresa-cnpj').textContent = `CNPJ: ${empresa.cnpj} • Grau de Risco: ${empresa.grau_risco || 1} • Contato: ${empresa.telefone_whatsapp || 'Não informado'}`;
+    const elIniciais = document.getElementById('detalhe-empresa-iniciais');
+    if (elIniciais) elIniciais.textContent = obterIniciais(empresa.nome_fantasia || empresa.razao_social);
     
+    const elNome = document.getElementById('detalhe-empresa-nome');
+    if (elNome) elNome.textContent = empresa.nome_fantasia || empresa.razao_social;
+    
+    const elCnpj = document.getElementById('detalhe-empresa-cnpj');
+    if (elCnpj) elCnpj.textContent = `CNPJ: ${empresa.cnpj} • Contato: ${empresa.telefone_whatsapp || 'Não informado'} • Email: ${empresa.email_contato || 'Não informado'}`;
+
+    // Badges das Abas
+    const badgeLaudos = document.getElementById('tab-badge-laudos');
+    if (badgeLaudos) badgeLaudos.textContent = (laudos || []).length;
+
+    const badgeColab = document.getElementById('tab-badge-colaboradores');
+    if (badgeColab) badgeColab.textContent = (colaboradores || []).length;
+
+    const badgeWaha = document.getElementById('tab-badge-whatsapp');
+    if (badgeWaha) badgeWaha.textContent = (conversas || []).length;
+
+    // Resumo Executivo KPIs
+    const pgr = (laudos || []).find(l => l.tipo_documento === 'PGR');
+    const pcmso = (laudos || []).find(l => l.tipo_documento === 'PCMSO');
+
+    const kpiGrau = document.getElementById('kpi-detalhe-grau-risco');
+    if (kpiGrau) kpiGrau.textContent = `Grau ${empresa.grau_risco || 1}`;
+
+    const kpiPgrVenc = document.getElementById('kpi-detalhe-pgr-venc');
+    if (kpiPgrVenc) kpiPgrVenc.textContent = pgr ? formatarDataBR(pgr.data_vencimento) : 'Pendente';
+
+    const kpiPgrStatus = document.getElementById('kpi-detalhe-pgr-status');
+    if (kpiPgrStatus) {
+      kpiPgrStatus.innerHTML = pgr ? obterBadgeStatusDocumento(pgr.status_alerta, pgr.data_vencimento) : '<span class="text-rose-500 font-bold">Pendente</span>';
+    }
+
+    const kpiPcmsoVenc = document.getElementById('kpi-detalhe-pcmso-venc');
+    if (kpiPcmsoVenc) kpiPcmsoVenc.textContent = pcmso ? formatarDataBR(pcmso.data_vencimento) : 'Pendente';
+
+    const kpiPcmsoStatus = document.getElementById('kpi-detalhe-pcmso-status');
+    if (kpiPcmsoStatus) {
+      kpiPcmsoStatus.innerHTML = pcmso ? obterBadgeStatusDocumento(pcmso.status_alerta, pcmso.data_vencimento) : '<span class="text-rose-500 font-bold">Pendente</span>';
+    }
+
+    const kpiColab = document.getElementById('kpi-detalhe-colaboradores');
+    if (kpiColab) kpiColab.textContent = `${(colaboradores || []).length}`;
+
     // 1. Renderiza Aba Laudos
     renderizarDetalhesLaudos(laudos);
 
@@ -2125,7 +2169,18 @@ function fecharModalClienteDetalhes() {
   const modal = document.getElementById('modal-cliente-detalhes');
   if (modal) modal.classList.add('hidden');
   clienteDetalhesAtivo = null;
+  colaboradoresDetalhesCache = [];
 }
+
+// Fechamento com tecla Escape
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') {
+    const modal = document.getElementById('modal-cliente-detalhes');
+    if (modal && !modal.classList.contains('hidden')) {
+      fecharModalClienteDetalhes();
+    }
+  }
+});
 
 function trocarAbaClienteDetalhe(aba) {
   ['laudos', 'calendario', 'colaboradores', 'whatsapp'].forEach(a => {
@@ -2137,9 +2192,9 @@ function trocarAbaClienteDetalhe(aba) {
     }
     if (btn) {
       if (a === aba) {
-        btn.className = 'flex-1 sm:flex-initial px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-white text-[#1d1d1f] shadow-xs flex items-center justify-center gap-1.5 transition';
+        btn.className = 'flex-1 sm:flex-initial px-3 sm:px-4 py-1.5 rounded-lg text-xs font-semibold bg-white text-[#1d1d1f] shadow-xs flex items-center justify-center gap-1.5 transition whitespace-nowrap';
       } else {
-        btn.className = 'flex-1 sm:flex-initial px-3.5 py-1.5 rounded-lg text-xs font-medium text-[#86868b] hover:text-[#1d1d1f] flex items-center justify-center gap-1.5 transition';
+        btn.className = 'flex-1 sm:flex-initial px-3 sm:px-4 py-1.5 rounded-lg text-xs font-medium text-[#86868b] hover:text-[#1d1d1f] flex items-center justify-center gap-1.5 transition whitespace-nowrap';
       }
     }
   });
@@ -2150,48 +2205,77 @@ function trocarAbaClienteDetalhe(aba) {
 function renderizarDetalhesLaudos(laudos) {
   const cardsContainer = document.getElementById('detalhe-cliente-cards-laudos');
   const tabelaTbody = document.getElementById('detalhe-cliente-tabela-laudos');
+  const listaMobile = document.getElementById('detalhe-cliente-lista-laudos-mobile');
 
   const pgr = (laudos || []).find(l => l.tipo_documento === 'PGR');
   const pcmso = (laudos || []).find(l => l.tipo_documento === 'PCMSO');
 
   if (cardsContainer) {
     cardsContainer.innerHTML = `
-      <div class="p-4 bg-white border border-[#e5e5ea] rounded-2xl shadow-2xs space-y-2.5">
+      <div class="p-4 sm:p-5 bg-white border border-[#e5e5ea] rounded-2xl shadow-2xs space-y-3">
         <div class="flex items-center justify-between">
-          <span class="text-xs font-bold text-[#1d1d1f] uppercase tracking-wider">PGR (Gerenciamento de Riscos)</span>
+          <span class="text-xs font-bold text-[#1d1d1f] uppercase tracking-wider flex items-center gap-2">
+            <i data-feather="file-text" class="w-4 h-4 text-blue-500"></i> PGR (Gerenciamento de Riscos)
+          </span>
           ${pgr ? obterBadgeStatusDocumento(pgr.status_alerta, pgr.data_vencimento) : '<span class="text-xs text-[#86868b]">Pendente</span>'}
         </div>
-        <p class="text-xs text-slate-600">${pgr ? `Arquivo: ${escapeHTML(pgr.numero_laudo)}` : 'Nenhum PGR recente registrado.'}</p>
-        <div class="text-[11px] text-[#86868b]">
-          ${pgr ? `Emissão: ${formatarDataBR(pgr.data_emissao)} • Vencimento: ${formatarDataBR(pgr.data_vencimento)}` : ''}
+        <p class="text-xs text-slate-700 font-medium break-all">${pgr ? escapeHTML(pgr.numero_laudo) : 'Nenhum PGR recente registrado.'}</p>
+        <div class="text-[11px] text-[#86868b] pt-1 border-t border-[#f2f2f7] flex items-center justify-between">
+          <span>${pgr ? `Emissão: ${formatarDataBR(pgr.data_emissao)}` : ''}</span>
+          <span class="font-bold text-slate-800">${pgr ? `Vence em: ${formatarDataBR(pgr.data_vencimento)}` : ''}</span>
         </div>
       </div>
 
-      <div class="p-4 bg-white border border-[#e5e5ea] rounded-2xl shadow-2xs space-y-2.5">
+      <div class="p-4 sm:p-5 bg-white border border-[#e5e5ea] rounded-2xl shadow-2xs space-y-3">
         <div class="flex items-center justify-between">
-          <span class="text-xs font-bold text-[#1d1d1f] uppercase tracking-wider">PCMSO (Saúde Ocupacional)</span>
+          <span class="text-xs font-bold text-[#1d1d1f] uppercase tracking-wider flex items-center gap-2">
+            <i data-feather="heart" class="w-4 h-4 text-rose-500"></i> PCMSO (Saúde Ocupacional)
+          </span>
           ${pcmso ? obterBadgeStatusDocumento(pcmso.status_alerta, pcmso.data_vencimento) : '<span class="text-xs text-[#86868b]">Pendente</span>'}
         </div>
-        <p class="text-xs text-slate-600">${pcmso ? `Arquivo: ${escapeHTML(pcmso.numero_laudo)}` : 'Nenhum PCMSO recente registrado.'}</p>
-        <div class="text-[11px] text-[#86868b]">
-          ${pcmso ? `Emissão: ${formatarDataBR(pcmso.data_emissao)} • Vencimento: ${formatarDataBR(pcmso.data_vencimento)}` : ''}
+        <p class="text-xs text-slate-700 font-medium break-all">${pcmso ? escapeHTML(pcmso.numero_laudo) : 'Nenhum PCMSO recente registrado.'}</p>
+        <div class="text-[11px] text-[#86868b] pt-1 border-t border-[#f2f2f7] flex items-center justify-between">
+          <span>${pcmso ? `Emissão: ${formatarDataBR(pcmso.data_emissao)}` : ''}</span>
+          <span class="font-bold text-slate-800">${pcmso ? `Vence em: ${formatarDataBR(pcmso.data_vencimento)}` : ''}</span>
         </div>
       </div>
     `;
   }
 
+  // Tabela Desktop
   if (tabelaTbody) {
     if (!laudos || laudos.length === 0) {
-      tabelaTbody.innerHTML = '<tr><td colspan="5" class="p-4 text-center text-[#86868b]">Nenhum laudo registrado no acervo.</td></tr>';
+      tabelaTbody.innerHTML = '<tr><td colspan="5" class="p-6 text-center text-[#86868b]">Nenhum laudo registrado no acervo.</td></tr>';
     } else {
       tabelaTbody.innerHTML = laudos.map(l => `
         <tr class="hover:bg-[#fbfbfd]">
-          <td class="px-4 py-2.5 font-bold text-[#1d1d1f]">${l.tipo_documento}</td>
-          <td class="px-4 py-2.5 text-slate-600 truncate max-w-xs" title="${escapeHTML(l.numero_laudo)}">${escapeHTML(l.numero_laudo)}</td>
-          <td class="px-4 py-2.5 text-[#86868b]">${formatarDataBR(l.data_emissao)}</td>
-          <td class="px-4 py-2.5 font-semibold text-slate-800">${formatarDataBR(l.data_vencimento)}</td>
-          <td class="px-4 py-2.5 text-center">${obterBadgeStatusDocumento(l.status_alerta, l.data_vencimento)}</td>
+          <td class="px-5 py-3 font-bold text-[#1d1d1f]">${l.tipo_documento}</td>
+          <td class="px-5 py-3 text-slate-600 truncate max-w-sm" title="${escapeHTML(l.numero_laudo)}">${escapeHTML(l.numero_laudo)}</td>
+          <td class="px-5 py-3 text-[#86868b]">${formatarDataBR(l.data_emissao)}</td>
+          <td class="px-5 py-3 font-semibold text-slate-800">${formatarDataBR(l.data_vencimento)}</td>
+          <td class="px-5 py-3 text-center">${obterBadgeStatusDocumento(l.status_alerta, l.data_vencimento)}</td>
         </tr>
+      `).join('');
+    }
+  }
+
+  // Lista Mobile
+  if (listaMobile) {
+    if (!laudos || laudos.length === 0) {
+      listaMobile.innerHTML = '<div class="p-6 text-center text-xs text-[#86868b]">Nenhum laudo registrado no acervo.</div>';
+    } else {
+      listaMobile.innerHTML = laudos.map(l => `
+        <div class="p-3.5 space-y-2">
+          <div class="flex items-center justify-between">
+            <span class="font-bold text-xs text-[#1d1d1f]">${l.tipo_documento}</span>
+            ${obterBadgeStatusDocumento(l.status_alerta, l.data_vencimento, true)}
+          </div>
+          <p class="text-xs text-slate-600 break-all">${escapeHTML(l.numero_laudo)}</p>
+          <div class="text-[11px] text-[#86868b] flex items-center justify-between pt-1">
+            <span>Emissão: ${formatarDataBR(l.data_emissao)}</span>
+            <span class="font-semibold text-slate-800">Vencimento: ${formatarDataBR(l.data_vencimento)}</span>
+          </div>
+        </div>
       `).join('');
     }
   }
@@ -2231,19 +2315,19 @@ function renderizarDetalhesCalendario(laudos, colaboradores) {
     return;
   }
 
-  container.innerHTML = eventos.slice(0, 10).map(e => `
-    <div class="p-3.5 bg-white border border-[#e5e5ea] rounded-2xl flex items-center justify-between gap-3 shadow-2xs">
+  container.innerHTML = eventos.slice(0, 15).map(e => `
+    <div class="p-3.5 sm:p-4 bg-white border border-[#e5e5ea] rounded-2xl flex items-center justify-between gap-3 shadow-2xs hover:border-[#0071e3] transition">
       <div class="flex items-center gap-3 min-w-0">
-        <div class="w-9 h-9 rounded-xl ${e.cor} border flex items-center justify-center shrink-0 shadow-2xs">
-          <i data-feather="${e.icone}" class="w-4 h-4"></i>
+        <div class="w-9 h-9 sm:w-10 sm:h-10 rounded-xl ${e.cor} border flex items-center justify-center shrink-0 shadow-2xs">
+          <i data-feather="${e.icone}" class="w-4 h-4 sm:w-5 sm:h-5"></i>
         </div>
         <div class="min-w-0">
-          <h5 class="text-xs font-bold text-[#1d1d1f] truncate">${e.tipo}</h5>
+          <h5 class="text-xs sm:text-sm font-bold text-[#1d1d1f] truncate">${e.tipo}</h5>
           <p class="text-[11px] text-[#86868b] truncate mt-0.5">${e.desc}</p>
         </div>
       </div>
       <div class="text-right shrink-0">
-        <span class="text-xs font-bold text-slate-800">${formatarDataBR(e.data)}</span>
+        <span class="text-xs sm:text-sm font-bold text-slate-800">${formatarDataBR(e.data)}</span>
         <div class="text-[10px] text-[#86868b]">Previsto</div>
       </div>
     </div>
@@ -2253,29 +2337,65 @@ function renderizarDetalhesCalendario(laudos, colaboradores) {
 function renderizarDetalhesColaboradores(colaboradores) {
   const totalEl = document.getElementById('detalhe-cliente-total-colab');
   const tbody = document.getElementById('detalhe-cliente-tabela-colaboradores');
+  const listaMobile = document.getElementById('detalhe-cliente-lista-colaboradores-mobile');
   
   if (totalEl) totalEl.textContent = `${(colaboradores || []).length} colaborador(es)`;
-  if (!tbody) return;
 
   if (!colaboradores || colaboradores.length === 0) {
-    tbody.innerHTML = '<tr><td colspan="6" class="p-4 text-center text-[#86868b]">Nenhum colaborador registrado.</td></tr>';
+    if (tbody) tbody.innerHTML = '<tr><td colspan="6" class="p-6 text-center text-[#86868b]">Nenhum colaborador registrado.</td></tr>';
+    if (listaMobile) listaMobile.innerHTML = '<div class="p-6 text-center text-xs text-[#86868b]">Nenhum colaborador registrado.</div>';
     return;
   }
 
-  tbody.innerHTML = colaboradores.map(c => `
-    <tr class="hover:bg-[#fbfbfd]">
-      <td class="px-4 py-2.5 font-semibold text-[#1d1d1f]">${escapeHTML(c.nome)}</td>
-      <td class="px-4 py-2.5 font-mono text-[11px] text-[#86868b]">${c.cpf || '—'}</td>
-      <td class="px-4 py-2.5 text-slate-600">${c.cargo || '—'} (${c.setor || '—'})</td>
-      <td class="px-4 py-2.5 text-slate-700">${c.tipo_ultimo_aso || 'Periódico'}</td>
-      <td class="px-4 py-2.5 text-[#86868b]">${formatarDataBR(c.data_ultimo_aso)}</td>
-      <td class="px-4 py-2.5 text-center">
-        <span class="px-2 py-0.5 rounded-full text-[10px] font-bold ${c.status_aptidao === 'Apto' ? 'bg-emerald-50 text-emerald-700 border border-emerald-200/60' : 'bg-amber-50 text-amber-700 border border-amber-200/60'}">
-          ${c.status_aptidao || 'Apto'}
-        </span>
-      </td>
-    </tr>
-  `).join('');
+  // Tabela Desktop
+  if (tbody) {
+    tbody.innerHTML = colaboradores.map(c => `
+      <tr class="hover:bg-[#fbfbfd]">
+        <td class="px-5 py-3 font-semibold text-[#1d1d1f]">${escapeHTML(c.nome)}</td>
+        <td class="px-4 py-3 font-mono text-[11px] text-[#86868b]">${c.cpf || '—'}</td>
+        <td class="px-5 py-3 text-slate-600">${c.cargo || '—'} (${c.setor || '—'})</td>
+        <td class="px-4 py-3 text-slate-700">${c.tipo_ultimo_aso || 'Periódico'}</td>
+        <td class="px-4 py-3 text-[#86868b]">${formatarDataBR(c.data_ultimo_aso)}</td>
+        <td class="px-4 py-3 text-center">
+          <span class="px-2 py-0.5 rounded-full text-[10px] font-bold ${c.status_aptidao === 'Apto' ? 'bg-emerald-50 text-emerald-700 border border-emerald-200/60' : 'bg-amber-50 text-amber-700 border border-amber-200/60'}">
+            ${c.status_aptidao || 'Apto'}
+          </span>
+        </td>
+      </tr>
+    `).join('');
+  }
+
+  // Lista Mobile
+  if (listaMobile) {
+    listaMobile.innerHTML = colaboradores.map(c => `
+      <div class="p-3.5 space-y-1.5">
+        <div class="flex items-center justify-between">
+          <span class="font-bold text-xs text-[#1d1d1f]">${escapeHTML(c.nome)}</span>
+          <span class="px-2 py-0.5 rounded-full text-[10px] font-bold ${c.status_aptidao === 'Apto' ? 'bg-emerald-50 text-emerald-700 border border-emerald-200/60' : 'bg-amber-50 text-amber-700 border border-amber-200/60'}">
+            ${c.status_aptidao || 'Apto'}
+          </span>
+        </div>
+        <div class="text-[11px] text-slate-600">${c.cargo || 'Geral'} • ${c.setor || 'Operacional'}</div>
+        <div class="text-[10px] text-[#86868b] flex items-center justify-between pt-0.5 font-mono">
+          <span>CPF: ${c.cpf || '—'}</span>
+          <span>Último ASO: ${formatarDataBR(c.data_ultimo_aso)} (${c.tipo_ultimo_aso || 'Periódico'})</span>
+        </div>
+      </div>
+    `).join('');
+  }
+}
+
+function filtrarColaboradoresDetalhe() {
+  const busca = (document.getElementById('busca-colaborador-detalhe')?.value || '').toLowerCase().trim();
+  if (!busca) {
+    return renderizarDetalhesColaboradores(colaboradoresDetalhesCache);
+  }
+  const filtrados = colaboradoresDetalhesCache.filter(c => {
+    return (c.nome && c.nome.toLowerCase().includes(busca)) ||
+           (c.cargo && c.cargo.toLowerCase().includes(busca)) ||
+           (c.cpf && c.cpf.includes(busca));
+  });
+  renderizarDetalhesColaboradores(filtrados);
 }
 
 function renderizarDetalhesWhatsApp(conversas, empresa) {
