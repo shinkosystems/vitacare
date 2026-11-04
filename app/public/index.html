@@ -989,9 +989,12 @@
             <img id="waha-qr-img" src="" alt="QR Code WhatsApp" class="w-full h-full object-contain">
           </div>
           <div class="flex-1 text-left space-y-2">
-            <div class="flex items-center gap-2">
-              <span class="w-2.5 h-2.5 rounded-full bg-[#0071e3] animate-ping"></span>
-              <h4 id="waha-qr-title" class="text-xs font-semibold text-[#1d1d1f]">Aguardando Leitura...</h4>
+            <div class="flex items-center justify-between gap-2">
+              <div class="flex items-center gap-2">
+                <span class="w-2.5 h-2.5 rounded-full bg-[#0071e3] animate-ping"></span>
+                <h4 id="waha-qr-title" class="text-xs font-semibold text-[#1d1d1f]">Aguardando Leitura...</h4>
+              </div>
+              <span id="waha-qr-countdown" class="text-[10px] font-semibold text-amber-700 bg-amber-50 px-2 py-0.5 rounded-full border border-amber-200">Renova em 14s</span>
             </div>
             <p class="text-xs text-slate-600 leading-relaxed">1. Abra o WhatsApp no aparelho celular corporativo da VitaCare desta fila.</p>
             <p class="text-xs text-slate-600 leading-relaxed">2. Toque em <strong>Aparelhos Conectados</strong> > <strong>Conectar um aparelho</strong>.</p>
@@ -999,7 +1002,11 @@
             <div class="pt-2 flex items-center gap-2">
               <button onclick="atualizarQrCodeAtivo()" class="px-3.5 py-1.5 bg-white hover:bg-slate-50 text-slate-700 border border-[#e5e5ea] rounded-xl text-xs font-medium shadow-xs transition flex items-center gap-1.5">
                 <i data-feather="rotate-cw" class="w-3.5 h-3.5 text-[#0071e3]"></i>
-                <span>Atualizar QR Code</span>
+                <span>Atualizar Agora</span>
+              </button>
+              <button onclick="reiniciarSessaoWaha(sessaoAtivaQr)" class="px-3.5 py-1.5 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 rounded-xl text-xs font-medium shadow-xs transition flex items-center gap-1.5" title="Limpa o estado da sessão e gera um novo QR limpo">
+                <i data-feather="refresh-cw" class="w-3.5 h-3.5"></i>
+                <span>Resetar Sessão</span>
               </button>
             </div>
           </div>

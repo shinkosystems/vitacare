@@ -936,6 +936,7 @@ async function abrirModalWaha() {
 }
 
 function fecharModalWaha() {
+  pararTimersQr();
   const modal = document.getElementById('modal-waha');
   if (!modal) return;
   modal.classList.add('hidden');
@@ -975,6 +976,17 @@ async function carregarStatusSessoesWaha() {
   }
 }
 
+let wahaQrCountdownInterval = null;
+let wahaStatusPoller = null;
+let wahaCountdownSeconds = 14;
+
+function pararTimersQr() {
+  if (wahaQrCountdownInterval) clearInterval(wahaQrCountdownInterval);
+  if (wahaStatusPoller) clearInterval(wahaStatusPoller);
+  wahaQrCountdownInterval = null;
+  wahaStatusPoller = null;
+}
+
 async function verQrCodeWaha(sessao, titulo) {
   sessaoAtivaQr = sessao;
   const viewer = document.getElementById('waha-qr-viewer');
@@ -983,14 +995,55 @@ async function verQrCodeWaha(sessao, titulo) {
   
   if (!viewer || !img) return;
   viewer.classList.remove('hidden');
-  title.textContent = `Aguardando Leitura — ${titulo}`;
+  title.innerHTML = `<span>Aguardando Leitura — ${escapeHTML(titulo)}</span>`;
   img.src = '';
-  img.alt = 'Carregando QR Code...';
+  img.alt = 'Gerando QR Code atualizado...';
 
+  pararTimersQr();
   await atualizarQrCodeAtivo();
+
+  // Inicia contador regressivo de 14 segundos para renovação constante do QR
+  wahaCountdownSeconds = 14;
+  atualizarBadgeCountdown();
+  wahaQrCountdownInterval = setInterval(async () => {
+    wahaCountdownSeconds--;
+    if (wahaCountdownSeconds <= 0) {
+      wahaCountdownSeconds = 14;
+      await atualizarQrCodeAtivo(true);
+    }
+    atualizarBadgeCountdown();
+  }, 1000);
+
+  // Monitora se a sessão foi conectada para fechar automaticamente com sucesso
+  wahaStatusPoller = setInterval(async () => {
+    if (!sessaoAtivaQr || !token) return;
+    try {
+      const res = await fetch(`${API_BASE}/api/waha/sessions`, {
+        headers: { 'Authorization': `Bearer ${token}` }
+      });
+      if (!res.ok) return;
+      const sessoes = await res.json();
+      const s = Array.isArray(sessoes) ? sessoes.find(item => item.name === sessaoAtivaQr) : null;
+      if (s && (s.status === 'WORKING' || s.status === 'CONNECTED')) {
+        pararTimersQr();
+        const titleEl = document.getElementById('waha-qr-title');
+        if (titleEl) titleEl.innerHTML = '<span class="text-emerald-600 font-bold flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-emerald-500"></span> Conectado com Sucesso!</span>';
+        await carregarStatusSessoesWaha();
+        setTimeout(() => {
+          fecharModalWaha();
+          alert('WhatsApp conectado com sucesso à fila da VitaCare!');
+        }, 1200);
+      }
+    } catch (e) {}
+  }, 2500);
 }
 
-async function atualizarQrCodeAtivo() {
+function atualizarBadgeCountdown() {
+  const el = document.getElementById('waha-qr-countdown');
+  if (el) el.textContent = `Renova em ${wahaCountdownSeconds}s`;
+}
+
+async function atualizarQrCodeAtivo(silencioso = false) {
   if (!sessaoAtivaQr || !token) return;
   const img = document.getElementById('waha-qr-img');
   if (!img) return;
@@ -1001,7 +1054,9 @@ async function atualizarQrCodeAtivo() {
     });
 
     if (!res.ok) {
-      alert('Sessão conectada ou QR Code temporariamente indisponível. Tente reiniciar a linha.');
+      if (!silencioso) {
+        alert('QR Code em inicialização. Aguarde 2 segundos e tente novamente.');
+      }
       await carregarStatusSessoesWaha();
       return;
     }
@@ -1015,9 +1070,11 @@ async function atualizarQrCodeAtivo() {
 }
 
 async function reiniciarSessaoWaha(sessao) {
-  if (!confirm(`Deseja reiniciar a sessão ${sessao}? O QR Code será renovado.`)) return;
+  if (!sessao) sessao = sessaoAtivaQr;
+  if (!sessao) return;
+  if (!confirm(`Deseja reiniciar a sessão ${sessao}? O estado será limpo e um novo QR virgem será gerado.`)) return;
   try {
-    const res = await fetch(`${API_BASE}/api/waha/sessions/${sessao}/start`, {
+    const res = await fetch(`${API_BASE}/api/waha/sessions/${sessao}/reset`, {
       method: 'POST',
       headers: {
         'Authorization': `Bearer ${token}`,
@@ -1025,9 +1082,10 @@ async function reiniciarSessaoWaha(sessao) {
       }
     });
     if (res.ok) {
-      alert(`Sessão ${sessao} reiniciada com sucesso! Clique em 'Ver QR Code' para parear.`);
+      alert(`Sessão ${sessao} reiniciada! Gerando novo QR Code limpo...`);
       await carregarStatusSessoesWaha();
       if (sessaoAtivaQr === sessao) {
+        wahaCountdownSeconds = 14;
         await atualizarQrCodeAtivo();
       }
     }

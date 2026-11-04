@@ -1612,9 +1612,21 @@ app.delete('/api/admin/operadores/:id', authMiddleware, adminMiddleware, async (
 // ------------------------------------------------------------------------------
 // 6. ROTAS DE GERENCIAMENTO DE SESSÕES WAHA (WhatsApp - EXCLUSIVO DIRETORIA)
 // ------------------------------------------------------------------------------
+const WAHA_SESSION_CONFIG = {
+  client: {
+    deviceName: 'macOS',
+    browserName: 'Chrome'
+  },
+  noweb: {
+    markOnline: true,
+    store: { enabled: true, fullSync: true }
+  },
+  webhooks: [{ url: 'http://vitacare-app:3000/webhook/waha', events: ['message'] }]
+};
+
 app.get('/api/waha/sessions', authMiddleware, adminMiddleware, async (req, res) => {
   try {
-    const response = await fetch(`${WAHA_URL}/api/sessions`, {
+    const response = await fetch(`${WAHA_URL}/api/sessions?all=true`, {
       headers: { 'X-Api-Key': WAHA_API_KEY },
     });
     if (!response.ok) {
@@ -1636,14 +1648,45 @@ app.post('/api/waha/sessions/:session/start', authMiddleware, adminMiddleware, a
       body: JSON.stringify({ name: session }),
     }).catch(() => {});
 
+    await new Promise(r => setTimeout(r, 600));
+
     const response = await fetch(`${WAHA_URL}/api/sessions/start`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'X-Api-Key': WAHA_API_KEY },
       body: JSON.stringify({
         name: session,
-        config: {
-          webhooks: [{ url: 'http://vitacare-app:3000/webhook/waha', events: ['message'] }]
-        }
+        config: WAHA_SESSION_CONFIG,
+      }),
+    });
+    const data = await response.json();
+    return res.json(data);
+  } catch (err) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+app.post('/api/waha/sessions/:session/reset', authMiddleware, adminMiddleware, async (req, res) => {
+  const { session } = req.params;
+  try {
+    await fetch(`${WAHA_URL}/api/sessions/${session}/logout`, {
+      method: 'POST',
+      headers: { 'X-Api-Key': WAHA_API_KEY },
+    }).catch(() => {});
+
+    await fetch(`${WAHA_URL}/api/sessions/stop`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Api-Key': WAHA_API_KEY },
+      body: JSON.stringify({ name: session }),
+    }).catch(() => {});
+
+    await new Promise(r => setTimeout(r, 800));
+
+    const response = await fetch(`${WAHA_URL}/api/sessions/start`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Api-Key': WAHA_API_KEY },
+      body: JSON.stringify({
+        name: session,
+        config: WAHA_SESSION_CONFIG,
       }),
     });
     const data = await response.json();
@@ -1656,35 +1699,46 @@ app.post('/api/waha/sessions/:session/start', authMiddleware, adminMiddleware, a
 app.get('/api/waha/sessions/:session/qr', authMiddleware, adminMiddleware, async (req, res) => {
   const { session } = req.params;
   try {
-    let response = await fetch(`${WAHA_URL}/api/${session}/auth/qr`, {
+    let sessionsRes = await fetch(`${WAHA_URL}/api/sessions?all=true`, {
       headers: { 'X-Api-Key': WAHA_API_KEY },
     });
+    let sessionsList = sessionsRes.ok ? await sessionsRes.json() : [];
+    let curr = Array.isArray(sessionsList) ? sessionsList.find(s => s.name === session) : null;
 
-    if (!response.ok) {
-      // Reinicia sessão se expirou para obter novo QR
+    if (!curr || curr.status === 'STOPPED' || curr.status === 'FAILED') {
       await fetch(`${WAHA_URL}/api/sessions/stop`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'X-Api-Key': WAHA_API_KEY },
         body: JSON.stringify({ name: session }),
       }).catch(() => {});
 
+      await new Promise(r => setTimeout(r, 500));
+
       await fetch(`${WAHA_URL}/api/sessions/start`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'X-Api-Key': WAHA_API_KEY },
         body: JSON.stringify({
           name: session,
-          config: {
-            webhooks: [{ url: 'http://vitacare-app:3000/webhook/waha', events: ['message'] }]
-          }
+          config: WAHA_SESSION_CONFIG,
         }),
       });
 
-      await new Promise(r => setTimeout(r, 1500));
-
-      response = await fetch(`${WAHA_URL}/api/${session}/auth/qr`, {
-        headers: { 'X-Api-Key': WAHA_API_KEY },
-      });
+      for (let i = 0; i < 8; i++) {
+        await new Promise(r => setTimeout(r, 500));
+        let checkRes = await fetch(`${WAHA_URL}/api/sessions?all=true`, {
+          headers: { 'X-Api-Key': WAHA_API_KEY },
+        });
+        if (checkRes.ok) {
+          let list = await checkRes.json();
+          let s = Array.isArray(list) ? list.find(item => item.name === session) : null;
+          if (s && s.status === 'SCAN_QR_CODE') break;
+        }
+      }
     }
+
+    let response = await fetch(`${WAHA_URL}/api/${session}/auth/qr`, {
+      headers: { 'X-Api-Key': WAHA_API_KEY },
+    });
 
     if (!response.ok) {
       return res.status(404).json({ error: 'QR Code indisponível ou sessão já conectada' });
@@ -1692,6 +1746,7 @@ app.get('/api/waha/sessions/:session/qr', authMiddleware, adminMiddleware, async
 
     const contentType = response.headers.get('content-type') || 'image/png';
     res.setHeader('Content-Type', contentType);
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
     const buffer = await response.arrayBuffer();
     return res.send(Buffer.from(buffer));
   } catch (err) {
