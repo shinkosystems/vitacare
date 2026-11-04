@@ -43,6 +43,7 @@ CREATE TABLE IF NOT EXISTS operadores (
     role VARCHAR(30) NOT NULL DEFAULT 'operador' CHECK (role IN ('admin', 'supervisor', 'operador')),
     whatsapp VARCHAR(30),
     ativo BOOLEAN DEFAULT TRUE,
+    pode_alternar_visao BOOLEAN NOT NULL DEFAULT FALSE, -- Seletor de cargo (apenas Shinkō/Pedro; nunca editável pela API)
     created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
 );
 

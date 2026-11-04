@@ -170,6 +170,12 @@
 
       <!-- Usuário & Logout -->
       <div class="flex items-center gap-1.5 sm:gap-2 shrink-0">
+        <!-- Seletor de Cargo (visível somente para usuário com permissão pode_alternar_visao) -->
+        <div id="seletor-cargo-wrap" class="hidden items-center gap-1" title="Alterar modo de visualização (cargo)">
+          <i data-feather="eye" class="w-3.5 h-3.5 text-amber-600"></i>
+          <select id="seletor-cargo" onchange="alterarVisaoCargo(this.value)"
+            class="text-[10px] sm:text-xs font-semibold bg-amber-50 text-amber-800 border border-amber-200 rounded-lg px-1.5 py-1 focus:outline-none max-w-[120px] sm:max-w-none"></select>
+        </div>
         <button onclick="abrirModalPerfil()" class="flex items-center gap-2 px-2 py-1 rounded-xl hover:bg-[#ebebed] transition-all text-left group" title="Meu Perfil">
           <div id="header-user-avatar" class="w-7 h-7 sm:w-8 sm:h-8 rounded-full bg-blue-100 text-[#0071e3] font-bold text-xs flex items-center justify-center border border-blue-200/80 shadow-2xs overflow-hidden shrink-0">
             <span id="header-user-iniciais">VC</span>

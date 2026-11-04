@@ -51,6 +51,8 @@ app.use(express.static(path.join(__dirname, 'public')));
 // ------------------------------------------------------------------------------
 // MIDDLEWARE DE AUTENTICAÇÃO (JWT)
 // ------------------------------------------------------------------------------
+const VISOES_PERMITIDAS = ['admin', 'comercial', 'agendamento', 'tecnico'];
+
 const authMiddleware = (req, res, next) => {
   const authHeader = req.headers.authorization;
   if (!authHeader || !authHeader.startsWith('Bearer ')) {
@@ -61,6 +63,15 @@ const authMiddleware = (req, res, next) => {
   try {
     const decoded = jwt.verify(token, JWT_SECRET);
     req.user = decoded;
+
+    // Seletor de cargo (modo de visualização): honrado SOMENTE se o token pertence a um
+    // operador com a permissão pode_alternar_visao. Para os demais, o header é ignorado.
+    const visaoSolicitada = (req.headers['x-view-as'] || '').toString().toLowerCase();
+    if (decoded.pode_alternar_visao === true && VISOES_PERMITIDAS.includes(visaoSolicitada)) {
+      req.user = visaoSolicitada === 'admin'
+        ? { ...decoded, role: 'admin' }
+        : { ...decoded, role: 'operador', setor_padrao: visaoSolicitada };
+    }
     next();
   } catch (err) {
     return res.status(401).json({ error: 'Sessão expirada ou inválida. Faça login novamente.' });
@@ -109,7 +120,7 @@ app.post('/api/auth/login', async (req, res) => {
 
   try {
     const result = await pool.query(
-      'SELECT id, nome, email, senha_hash, setor_padrao, role, whatsapp, ativo FROM operadores WHERE email = $1',
+      'SELECT id, nome, email, senha_hash, setor_padrao, role, whatsapp, ativo, pode_alternar_visao FROM operadores WHERE email = $1',
       [email.toLowerCase().trim()]
     );
 
@@ -136,6 +147,7 @@ app.post('/api/auth/login', async (req, res) => {
         email: operador.email,
         setor_padrao: operador.setor_padrao,
         role: operador.role,
+        pode_alternar_visao: operador.pode_alternar_visao === true,
       },
       JWT_SECRET,
       { expiresIn: '12h' }
@@ -150,6 +162,7 @@ app.post('/api/auth/login', async (req, res) => {
         setor_padrao: operador.setor_padrao,
         role: operador.role,
         whatsapp: operador.whatsapp,
+        pode_alternar_visao: operador.pode_alternar_visao === true,
       },
     });
   } catch (err) {
@@ -162,7 +175,7 @@ app.post('/api/auth/login', async (req, res) => {
 app.get('/api/auth/me', authMiddleware, async (req, res) => {
   try {
     const result = await pool.query(
-      'SELECT id, nome, email, setor_padrao, role, whatsapp, avatar_url, created_at FROM operadores WHERE id = $1',
+      'SELECT id, nome, email, setor_padrao, role, whatsapp, avatar_url, pode_alternar_visao, created_at FROM operadores WHERE id = $1',
       [req.user.id]
     );
     if (result.rows.length === 0) {

@@ -7,7 +7,67 @@
  */
 
 let token = localStorage.getItem('vitacare_token') || null;
-let usuario = JSON.parse(localStorage.getItem('vitacare_user') || 'null');
+let usuarioReal = JSON.parse(localStorage.getItem('vitacare_user') || 'null');
+let usuario = usuarioReal;
+const VISOES_CARGO = {
+  admin: 'Diretoria (Admin)',
+  comercial: 'Operador Comercial',
+  agendamento: 'Operador Agendamento',
+  tecnico: 'Operador Técnico SST'
+};
+
+// Seletor de cargo: só vale para operadores com pode_alternar_visao (validado também no servidor)
+function visaoSelecionada() {
+  if (!usuarioReal || usuarioReal.pode_alternar_visao !== true) return null;
+  const v = localStorage.getItem('vitacare_view');
+  return VISOES_CARGO[v] ? v : null;
+}
+
+function derivarUsuarioEfetivo() {
+  const v = visaoSelecionada();
+  if (!v) {
+    usuario = usuarioReal;
+  } else if (v === 'admin') {
+    usuario = { ...usuarioReal, role: 'admin' };
+  } else {
+    usuario = { ...usuarioReal, role: 'operador', setor_padrao: v };
+  }
+}
+derivarUsuarioEfetivo();
+
+// Anexa a visão escolhida em toda chamada à API (o servidor ignora se o usuário não tiver permissão)
+const _fetchOriginal = window.fetch.bind(window);
+window.fetch = (input, init = {}) => {
+  const v = visaoSelecionada();
+  const url = typeof input === 'string' ? input : (input && input.url) || '';
+  if (v && url.includes('/api/')) {
+    init = { ...init, headers: { ...(init.headers || {}), 'X-View-As': v } };
+  }
+  return _fetchOriginal(input, init);
+};
+
+function alterarVisaoCargo(valor) {
+  if (!usuarioReal || usuarioReal.pode_alternar_visao !== true) return;
+  localStorage.setItem('vitacare_view', valor);
+  window.location.reload();
+}
+
+function renderizarSeletorCargo() {
+  const wrap = document.getElementById('seletor-cargo-wrap');
+  const sel = document.getElementById('seletor-cargo');
+  if (!wrap || !sel) return;
+  if (!usuarioReal || usuarioReal.pode_alternar_visao !== true) {
+    wrap.classList.add('hidden');
+    wrap.classList.remove('flex');
+    return;
+  }
+  sel.innerHTML = Object.entries(VISOES_CARGO)
+    .map(([k, label]) => `<option value="${k}">${label}</option>`).join('');
+  sel.value = visaoSelecionada() || (usuarioReal.role === 'admin' ? 'admin' : usuarioReal.setor_padrao);
+  wrap.classList.remove('hidden');
+  wrap.classList.add('flex');
+  if (window.feather) feather.replace();
+}
 const API_BASE = window.location.pathname.startsWith('/vitacare') ? '/vitacare' : '';
 let conversaAtivaId = null;
 let setorFiltro = 'todos';
@@ -65,6 +125,7 @@ function iniciarApp() {
 
   atualizarHeaderUsuario();
   aplicarControleAcesso();
+  renderizarSeletorCargo();
 
   // Carrega conversas imediatamente e agenda polling
   carregarConversas();
@@ -207,9 +268,10 @@ async function tratarSubmitLogin(e) {
     }
 
     token = data.token;
-    usuario = data.usuario;
+    usuarioReal = data.usuario;
     localStorage.setItem('vitacare_token', token);
-    localStorage.setItem('vitacare_user', JSON.stringify(usuario));
+    localStorage.setItem('vitacare_user', JSON.stringify(usuarioReal));
+    derivarUsuarioEfetivo();
 
     iniciarApp();
   } catch (err) {
@@ -225,7 +287,9 @@ async function tratarSubmitLogin(e) {
 function realizarLogout() {
   localStorage.removeItem('vitacare_token');
   localStorage.removeItem('vitacare_user');
+  localStorage.removeItem('vitacare_view');
   token = null;
+  usuarioReal = null;
   usuario = null;
   conversaAtivaId = null;
   exibirLogin();
@@ -1102,8 +1166,9 @@ async function salvarPerfil(e) {
     }
 
     // Atualiza estado local
-    usuario = { ...usuario, ...data.operador };
-    localStorage.setItem('vitacare_user', JSON.stringify(usuario));
+    usuarioReal = { ...usuarioReal, ...data.operador };
+    localStorage.setItem('vitacare_user', JSON.stringify(usuarioReal));
+    derivarUsuarioEfetivo();
     atualizarHeaderUsuario();
     fecharModalPerfil();
     alert('Perfil atualizado com sucesso!');
