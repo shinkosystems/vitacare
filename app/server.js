@@ -270,7 +270,7 @@ app.put('/api/perfil', authMiddleware, async (req, res) => {
 });
 
 // ------------------------------------------------------------------------------
-// 2. WEBHOOK INBOUND: RECEBIMENTO DO WAHA (As 3 Linhas da VitaCare)
+// 2. WEBHOOK INBOUND & OUTBOUND: RECEBIMENTO DO WAHA (Espelhamento Bidirecional)
 // ------------------------------------------------------------------------------
 app.post('/webhook/waha', async (req, res) => {
   const { event, session, payload } = req.body;
@@ -279,11 +279,29 @@ app.post('/webhook/waha', async (req, res) => {
   res.status(200).json({ status: 'received' });
 
   try {
-    if (event === 'message' && payload && !payload.fromMe) {
-      const chatId = payload.from; // Ex: 5531999999999@c.us
-      const nomeContato = payload._data?.notifyName || payload.from.split('@')[0];
-      const corpoMensagem = payload.body || '[Mídia / Anexo]';
+    if ((event === 'message' || event === 'message.any') && payload) {
+      const isFromMe = payload.fromMe === true;
+
+      // Se foi enviado pelo número (fromMe: true), o destinatário é o cliente
+      // Se foi recebido (fromMe: false), o remetente é o cliente
+      const chatId = isFromMe 
+        ? (payload.to || payload._data?.key?.remoteJid || payload.from)
+        : payload.from;
+
+      if (!chatId || chatId === 'status@broadcast') return;
+
       const wahaMsgId = payload.id;
+
+      // Evita duplicidade se a mensagem já foi salva previamente
+      if (wahaMsgId) {
+        const existing = await pool.query('SELECT id FROM mensagens WHERE waha_message_id = $1', [wahaMsgId]);
+        if (existing.rows.length > 0) return;
+      }
+
+      const pushName = payload._data?.pushName || payload._data?.notifyName || payload.pushName;
+      const remoteJidAlt = payload._data?.key?.remoteJidAlt;
+      const corpoMensagem = payload.body || (payload.hasMedia ? '[Mídia / Anexo]' : '');
+      if (!corpoMensagem && !payload.hasMedia) return;
 
       // Mapeia a sessão para o setor padrão inicial
       let setorInicial = 'comercial';
@@ -292,22 +310,27 @@ app.post('/webhook/waha', async (req, res) => {
 
       // 1. Localiza ou cria a conversa
       let conversaResult = await pool.query(
-        'SELECT id, setor_atual, status_atendimento, empresa_id FROM conversas_whatsapp WHERE chat_id = $1 AND sessao_waha = $2',
+        'SELECT id, setor_atual, status_atendimento, empresa_id, nome_contato FROM conversas_whatsapp WHERE chat_id = $1 AND sessao_waha = $2',
         [chatId, session]
       );
 
       let conversaId;
       if (conversaResult.rows.length > 0) {
         conversaId = conversaResult.rows[0].id;
+        const nomeAtual = conversaResult.rows[0].nome_contato;
+        const nomeAtualizado = (!nomeAtual || nomeAtual.replace(/[^0-9]/g, '').length >= 10) && pushName && !isFromMe
+          ? pushName
+          : (nomeAtual || pushName || chatId.split('@')[0]);
+
         await pool.query(
           `UPDATE conversas_whatsapp 
-           SET ultima_mensagem_preview = $1, ultima_mensagem_at = CURRENT_TIMESTAMP, nome_contato = COALESCE($2, nome_contato)
+           SET ultima_mensagem_preview = $1, ultima_mensagem_at = CURRENT_TIMESTAMP, nome_contato = $2
            WHERE id = $3`,
-          [corpoMensagem.substring(0, 200), nomeContato, conversaId]
+          [corpoMensagem.substring(0, 200), nomeAtualizado, conversaId]
         );
       } else {
         // Tenta matching automático com empresas_clientes por telefone
-        const cleanChatPhone = chatId.replace(/[^0-9]/g, '');
+        const cleanChatPhone = (remoteJidAlt || chatId).replace(/[^0-9]/g, '');
         let empresaMatchId = null;
         if (cleanChatPhone.length >= 8) {
           try {
@@ -326,80 +349,90 @@ app.post('/webhook/waha', async (req, res) => {
           }
         }
 
+        const nomeCriacao = (!isFromMe && pushName) ? pushName : chatId.split('@')[0];
         const novaConversa = await pool.query(
           `INSERT INTO conversas_whatsapp 
            (chat_id, nome_contato, sessao_waha, numero_destino, setor_atual, status_atendimento, ultima_mensagem_preview, ultima_mensagem_at, empresa_id)
            VALUES ($1, $2, $3, $4, $5, 'triagem', $6, CURRENT_TIMESTAMP, $7)
            RETURNING id`,
-          [chatId, nomeContato, session, session, setorInicial, corpoMensagem.substring(0, 200), empresaMatchId]
+          [chatId, nomeCriacao, session, session, setorInicial, corpoMensagem.substring(0, 200), empresaMatchId]
         );
         conversaId = novaConversa.rows[0].id;
       }
 
-      // 2. Insere a mensagem inbound no banco
+      // 2. Determina tipo e insere no banco
+      let tipoMsg = 'texto';
+      if (payload.hasMedia) {
+        const isAudio = payload._data?.message?.audioMessage || payload.media?.mimetype?.includes('audio');
+        const isImage = payload._data?.message?.imageMessage || payload.media?.mimetype?.includes('image');
+        tipoMsg = isAudio ? 'audio' : (isImage ? 'imagem' : 'documento');
+      }
+
+      const direcao = isFromMe ? 'outbound' : 'inbound';
+      const mediaUrl = payload.media?.url || null;
+
       await pool.query(
-        `INSERT INTO mensagens (conversa_id, direcao, tipo, conteudo, waha_message_id)
-         VALUES ($1, 'inbound', $2, $3, $4)`,
-        [conversaId, payload.hasMedia ? 'documento' : 'texto', corpoMensagem, wahaMsgId]
+        `INSERT INTO mensagens (conversa_id, direcao, tipo, conteudo, waha_message_id, midia_url, lida)
+         VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+        [conversaId, direcao, tipoMsg, corpoMensagem, wahaMsgId, mediaUrl, isFromMe]
       );
 
-      console.log(`[WAHA Inbound]: Mensagem de ${nomeContato} (${chatId}) salva na sessão ${session}`);
+      console.log(`[WAHA ${direcao.toUpperCase()}]: Mensagem ${chatId} na sessão ${session}: "${corpoMensagem.substring(0, 40)}"`);
 
-      // 3. Auto-Triagem Inteligente VitaCare (Direcionamento de Filas)
-      const input = (corpoMensagem || '').trim();
-      let respostaTriagem = null;
-      let novoSetor = null;
-      let novoStatus = null;
+      // 3. Auto-Triagem Inteligente (Apenas para mensagens inbound de clientes)
+      if (!isFromMe) {
+        const input = (corpoMensagem || '').trim();
+        let respostaTriagem = null;
+        let novoSetor = null;
+        let novoStatus = null;
 
-      if (conversaResult.rows.length === 0 || conversaResult.rows[0].status_atendimento === 'triagem') {
-        if (input === '1') {
-          novoSetor = 'comercial';
-          novoStatus = 'em_espera';
-          respostaTriagem = '✅ Você foi direcionado para a *Fila Comercial & Novas Propostas* da VitaCare. Em instantes um de nossos consultores dará continuidade.';
-        } else if (input === '2') {
-          novoSetor = 'agendamento';
-          novoStatus = 'em_espera';
-          respostaTriagem = '✅ Você foi direcionado para a *Fila de Agendamento RH (Exames Clínicos e Complementares)* da VitaCare. Em instantes nossa equipe responderá.';
-        } else if (input === '3') {
-          novoSetor = 'tecnico';
-          novoStatus = 'em_espera';
-          respostaTriagem = '✅ Você foi direcionado para o *Suporte Técnico SST (Laudos PGR/PCMSO e eSocial)* da VitaCare. Um engenheiro/técnico responderá em breve.';
-        } else if (conversaResult.rows.length === 0) {
-          respostaTriagem = `*VitaCare Gestão em Saúde Ocupacional* 🩺\nOlá, ${nomeContato}! Para agilizar seu atendimento, por favor digite o número da opção desejada:\n\n*1* - Comercial & Novas Propostas\n*2* - Agendamento RH (Exames Clínicos e Complementares)\n*3* - Suporte Técnico SST (Laudos PGR/PCMSO e eSocial S-2220/S-2240)`;
-        }
-
-        if (novoSetor) {
-          await pool.query(
-            'UPDATE conversas_whatsapp SET setor_atual = $1, status_atendimento = $2 WHERE id = $3',
-            [novoSetor, novoStatus, conversaId]
-          );
-        }
-
-        // Auto-resposta só é enviada se a flag AUTO_RESPOSTA_ATIVA estiver explicitamente true
-        if (respostaTriagem && AUTO_RESPOSTA_ATIVA) {
-          try {
-            await fetch(`${WAHA_URL}/api/sendText`, {
-              method: 'POST',
-              headers: {
-                'Content-Type': 'application/json',
-                'X-Api-Key': WAHA_API_KEY,
-              },
-              body: JSON.stringify({
-                session: session,
-                chatId: chatId,
-                text: respostaTriagem,
-              }),
-            });
-            await pool.query(
-              `INSERT INTO mensagens (conversa_id, direcao, tipo, conteudo, lida)
-               VALUES ($1, 'outbound', 'texto', $2, TRUE)`,
-              [conversaId, respostaTriagem]
-            );
-          } catch (autoErr) {
-            console.warn('[Auto-Triagem Warning]:', autoErr.message);
+        if (conversaResult.rows.length === 0 || conversaResult.rows[0].status_atendimento === 'triagem') {
+          if (input === '1') {
+            novoSetor = 'comercial';
+            novoStatus = 'em_espera';
+            respostaTriagem = '✅ Você foi direcionado para a *Fila Comercial & Novas Propostas* da VitaCare. Em instantes um de nossos consultores dará continuidade.';
+          } else if (input === '2') {
+            novoSetor = 'agendamento';
+            novoStatus = 'em_espera';
+            respostaTriagem = '✅ Você foi direcionado para a *Fila de Agendamento RH (Exames Clínicos e Complementares)* da VitaCare. Em instantes nossa equipe responderá.';
+          } else if (input === '3') {
+            novoSetor = 'tecnico';
+            novoStatus = 'em_espera';
+            respostaTriagem = '✅ Você foi direcionado para o *Suporte Técnico SST (Laudos PGR/PCMSO e eSocial)* da VitaCare. Um engenheiro/técnico responderá em breve.';
           }
-        } else if (respostaTriagem && !AUTO_RESPOSTA_ATIVA) {
-          console.log(`[Modo Humano / IA Pausada]: Nenhuma mensagem automática enviada para ${chatId}. Atendimento em espera na fila ${novoSetor || setorInicial}.`);
+
+          if (novoSetor) {
+            await pool.query(
+              'UPDATE conversas_whatsapp SET setor_atual = $1, status_atendimento = $2 WHERE id = $3',
+              [novoSetor, novoStatus, conversaId]
+            );
+          }
+
+          if (respostaTriagem && AUTO_RESPOSTA_ATIVA) {
+            try {
+              await fetch(`${WAHA_URL}/api/sendText`, {
+                method: 'POST',
+                headers: {
+                  'Content-Type': 'application/json',
+                  'X-Api-Key': WAHA_API_KEY,
+                },
+                body: JSON.stringify({
+                  session: session,
+                  chatId: chatId,
+                  text: respostaTriagem,
+                }),
+              });
+              await pool.query(
+                `INSERT INTO mensagens (conversa_id, direcao, tipo, conteudo, lida)
+                 VALUES ($1, 'outbound', 'texto', $2, TRUE)`,
+                [conversaId, respostaTriagem]
+              );
+            } catch (autoErr) {
+              console.warn('[Auto-Triagem Warning]:', autoErr.message);
+            }
+          } else if (respostaTriagem && !AUTO_RESPOSTA_ATIVA) {
+            console.log(`[Modo Humano / IA Pausada]: Nenhuma mensagem automática enviada para ${chatId}. Atendimento em espera na fila ${novoSetor || setorInicial}.`);
+          }
         }
       }
     }
@@ -461,6 +494,68 @@ app.get('/api/conversas', authMiddleware, async (req, res) => {
   }
 });
 
+// Função de Sincronização Bidirecional WAHA (Recupera histórico completo inbound + outbound)
+async function sincronizarMensagensWAHA(conversaId) {
+  try {
+    const convRes = await pool.query(
+      'SELECT chat_id, sessao_waha, nome_contato FROM conversas_whatsapp WHERE id = $1',
+      [conversaId]
+    );
+    if (convRes.rows.length === 0) return;
+    const { chat_id, sessao_waha, nome_contato } = convRes.rows[0];
+
+    const resp = await fetch(`${WAHA_URL}/api/${sessao_waha}/chats/${chat_id}/messages?limit=50`, {
+      headers: { 'X-Api-Key': WAHA_API_KEY },
+    });
+    if (!resp.ok) return;
+
+    const msgs = await resp.json();
+    if (!Array.isArray(msgs)) return;
+
+    let pushNameIdentificado = null;
+
+    for (const m of msgs) {
+      if (!m.id) continue;
+      const existing = await pool.query('SELECT id FROM mensagens WHERE waha_message_id = $1', [m.id]);
+      if (existing.rows.length === 0) {
+        const isFromMe = m.fromMe === true;
+        const direcao = isFromMe ? 'outbound' : 'inbound';
+        let tipo = 'texto';
+        if (m.hasMedia) {
+          const isAudio = m._data?.message?.audioMessage || m.media?.mimetype?.includes('audio');
+          const isImage = m._data?.message?.imageMessage || m.media?.mimetype?.includes('image');
+          tipo = isAudio ? 'audio' : (isImage ? 'imagem' : 'documento');
+        }
+        const corpo = m.body || (m.hasMedia ? '[Mídia / Anexo]' : '');
+        if (!corpo && !m.hasMedia) continue;
+
+        const mediaUrl = m.media?.url || null;
+        const dataEnvio = m.timestamp ? new Date(m.timestamp * 1000) : new Date();
+
+        await pool.query(
+          `INSERT INTO mensagens (conversa_id, direcao, tipo, conteudo, waha_message_id, midia_url, lida, created_at)
+           VALUES ($1, $2, $3, $4, $5, $6, TRUE, $7)`,
+          [conversaId, direcao, tipo, corpo, m.id, mediaUrl, dataEnvio]
+        );
+      }
+
+      if (!m.fromMe && (m._data?.pushName || m.pushName)) {
+        pushNameIdentificado = m._data?.pushName || m.pushName;
+      }
+    }
+
+    // Se temos pushName e o nome de contato atual for numérico ou vazio, atualiza
+    if (pushNameIdentificado && (!nome_contato || nome_contato.replace(/[^0-9]/g, '').length >= 10)) {
+      await pool.query(
+        'UPDATE conversas_whatsapp SET nome_contato = $1 WHERE id = $2',
+        [pushNameIdentificado, conversaId]
+      );
+    }
+  } catch (err) {
+    console.warn('[Sync WAHA Warning]:', err.message);
+  }
+}
+
 // Obter histórico de mensagens de uma conversa
 app.get('/api/conversas/:id/mensagens', authMiddleware, async (req, res) => {
   const { id } = req.params;
@@ -474,6 +569,9 @@ app.get('/api/conversas/:id/mensagens', authMiddleware, async (req, res) => {
     if (req.user.role !== 'admin' && convCheck.rows[0].setor_atual !== req.user.setor_padrao) {
       return res.status(403).json({ error: `Acesso negado: atendimento restrito à fila ${convCheck.rows[0].setor_atual}` });
     }
+
+    // Sincroniza em segundo plano com o WAHA para recuperar mensagens enviadas pelo próprio número
+    await sincronizarMensagensWAHA(id);
 
     const result = await pool.query(
       `SELECT m.id, m.conversa_id, m.direcao, m.tipo, m.conteudo, m.midia_url, m.created_at, m.lida,
@@ -576,6 +674,170 @@ app.post('/api/conversas/:id/mensagens', authMiddleware, async (req, res) => {
   } catch (err) {
     console.error('[Send Message Error]:', err);
     return res.status(500).json({ error: 'Erro ao enviar mensagem' });
+  }
+});
+
+// Enviar Anexo / Documento / Imagem via WhatsApp
+app.post('/api/conversas/:id/anexo', authMiddleware, async (req, res) => {
+  const { id } = req.params;
+  const { fileBase64, filename, mimetype, caption } = req.body;
+
+  if (!fileBase64 || !filename) {
+    return res.status(400).json({ error: 'Arquivo e nome são obrigatórios' });
+  }
+
+  try {
+    const convResult = await pool.query(
+      'SELECT chat_id, sessao_waha, setor_atual FROM conversas_whatsapp WHERE id = $1',
+      [id]
+    );
+
+    if (convResult.rows.length === 0) {
+      return res.status(404).json({ error: 'Conversa não encontrada' });
+    }
+
+    const { chat_id, sessao_waha, setor_atual } = convResult.rows[0];
+
+    if (req.user.role !== 'admin' && setor_atual !== req.user.setor_padrao) {
+      return res.status(403).json({ error: 'Acesso negado para responder nesta fila' });
+    }
+
+    let wahaId = null;
+    try {
+      const response = await fetch(`${WAHA_URL}/api/sendFile`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Api-Key': WAHA_API_KEY,
+        },
+        body: JSON.stringify({
+          session: sessao_waha,
+          chatId: chat_id,
+          file: {
+            data: fileBase64,
+            filename: filename,
+            mimetype: mimetype || 'application/octet-stream',
+          },
+          caption: (caption || '').trim(),
+        }),
+      });
+
+      if (response.ok) {
+        const data = await response.json();
+        wahaId = data?.id;
+      } else {
+        const errText = await response.text();
+        console.warn('[WAHA sendFile Warning]:', errText);
+      }
+    } catch (wErr) {
+      console.error('[WAHA sendFile Error]:', wErr.message);
+    }
+
+    const isImage = mimetype && mimetype.startsWith('image/');
+    const tipo = isImage ? 'imagem' : 'documento';
+    const textoMsg = caption ? `${caption} (${filename})` : `[Arquivo: ${filename}]`;
+
+    const msgResult = await pool.query(
+      `INSERT INTO mensagens (conversa_id, direcao, operador_id, tipo, conteudo, waha_message_id, lida)
+       VALUES ($1, 'outbound', $2, $3, $4, $5, TRUE)
+       RETURNING *`,
+      [id, req.user.id, tipo, textoMsg, wahaId]
+    );
+
+    await pool.query(
+      `UPDATE conversas_whatsapp 
+       SET ultima_mensagem_preview = $1, ultima_mensagem_at = CURRENT_TIMESTAMP,
+           status_atendimento = CASE WHEN status_atendimento = 'triagem' THEN 'em_atendimento' ELSE status_atendimento END,
+           atendente_id = COALESCE(atendente_id, $2)
+       WHERE id = $3`,
+      [textoMsg.substring(0, 200), req.user.id, id]
+    );
+
+    const novaMensagem = msgResult.rows[0];
+    novaMensagem.operador_nome = req.user.nome;
+    return res.status(201).json(novaMensagem);
+  } catch (err) {
+    console.error('[Send File Error]:', err);
+    return res.status(500).json({ error: 'Erro ao enviar anexo' });
+  }
+});
+
+// Enviar Mensagem de Voz / Áudio Gravado via WhatsApp
+app.post('/api/conversas/:id/audio', authMiddleware, async (req, res) => {
+  const { id } = req.params;
+  const { audioBase64, mimetype } = req.body;
+
+  if (!audioBase64) {
+    return res.status(400).json({ error: 'Áudio gravado é obrigatório' });
+  }
+
+  try {
+    const convResult = await pool.query(
+      'SELECT chat_id, sessao_waha, setor_atual FROM conversas_whatsapp WHERE id = $1',
+      [id]
+    );
+
+    if (convResult.rows.length === 0) {
+      return res.status(404).json({ error: 'Conversa não encontrada' });
+    }
+
+    const { chat_id, sessao_waha, setor_atual } = convResult.rows[0];
+
+    if (req.user.role !== 'admin' && setor_atual !== req.user.setor_padrao) {
+      return res.status(403).json({ error: 'Acesso negado para responder nesta fila' });
+    }
+
+    let wahaId = null;
+    try {
+      const response = await fetch(`${WAHA_URL}/api/sendVoice`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Api-Key': WAHA_API_KEY,
+        },
+        body: JSON.stringify({
+          session: sessao_waha,
+          chatId: chat_id,
+          file: {
+            data: audioBase64,
+            mimetype: mimetype || 'audio/ogg; codecs=opus',
+          },
+        }),
+      });
+
+      if (response.ok) {
+        const data = await response.json();
+        wahaId = data?.id;
+      } else {
+        const errText = await response.text();
+        console.warn('[WAHA sendVoice Warning]:', errText);
+      }
+    } catch (wErr) {
+      console.error('[WAHA sendVoice Error]:', wErr.message);
+    }
+
+    const msgResult = await pool.query(
+      `INSERT INTO mensagens (conversa_id, direcao, operador_id, tipo, conteudo, waha_message_id, lida)
+       VALUES ($1, 'outbound', $2, 'audio', '[Mensagem de Voz]', $3, TRUE)
+       RETURNING *`,
+      [id, req.user.id, wahaId]
+    );
+
+    await pool.query(
+      `UPDATE conversas_whatsapp 
+       SET ultima_mensagem_preview = '[Mensagem de Voz]', ultima_mensagem_at = CURRENT_TIMESTAMP,
+           status_atendimento = CASE WHEN status_atendimento = 'triagem' THEN 'em_atendimento' ELSE status_atendimento END,
+           atendente_id = COALESCE(atendente_id, $2)
+       WHERE id = $3`,
+      [req.user.id, id]
+    );
+
+    const novaMensagem = msgResult.rows[0];
+    novaMensagem.operador_nome = req.user.nome;
+    return res.status(201).json(novaMensagem);
+  } catch (err) {
+    console.error('[Send Audio Error]:', err);
+    return res.status(500).json({ error: 'Erro ao enviar mensagem de voz' });
   }
 });
 
@@ -1621,7 +1883,7 @@ const WAHA_SESSION_CONFIG = {
     markOnline: true,
     store: { enabled: true, fullSync: true }
   },
-  webhooks: [{ url: 'http://vitacare-app:3000/webhook/waha', events: ['message'] }]
+  webhooks: [{ url: 'http://vitacare-app:3000/webhook/waha', events: ['message', 'message.any'] }]
 };
 
 app.get('/api/waha/sessions', authMiddleware, adminMiddleware, async (req, res) => {

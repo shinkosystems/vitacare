@@ -695,15 +695,54 @@ function formatarDataDivisor(dateStr) {
   return d.toLocaleDateString('pt-BR', { day: '2-digit', month: 'long', year: 'numeric' });
 }
 
+// Variáveis Globais de Mídia (Anexos & Áudio)
+let anexoPendente = null;
+let mediaRecorder = null;
+let audioChunks = [];
+let recordingStartTime = null;
+let recordingTimer = null;
+
+function renderizarCardAudio(m, isOut) {
+  const audioId = `audio-${m.id || Math.random().toString(36).substring(7)}`;
+  const bgButton = isOut ? 'bg-white/20 hover:bg-white/30 text-white' : 'bg-blue-50 hover:bg-blue-100 text-[#0071e3]';
+  const barBg = isOut ? 'bg-white/30' : 'bg-slate-200';
+  const progBg = isOut ? 'bg-white' : 'bg-[#0071e3]';
+  const subText = isOut ? 'text-white/70' : 'text-[#86868b]';
+
+  return `
+    <div class="flex items-center gap-3 p-2.5 rounded-2xl ${isOut ? 'bg-white/10' : 'bg-slate-50 border border-slate-200/80'} my-1 min-w-[220px] max-w-xs">
+      <button type="button" onclick="toggleAudioPlay('${audioId}', this)" 
+        class="w-9 h-9 rounded-full ${bgButton} flex items-center justify-center transition shrink-0 active:scale-95 shadow-2xs">
+        <i data-feather="play" class="w-4 h-4 ml-0.5"></i>
+      </button>
+      <div class="flex-1 min-w-0">
+        <div class="h-1.5 w-full ${barBg} rounded-full overflow-hidden relative cursor-pointer" onclick="seekAudio('${audioId}', event, this)">
+          <div id="${audioId}-progress" class="h-full ${progBg} rounded-full w-0 transition-all"></div>
+        </div>
+        <div class="flex items-center justify-between text-[10px] ${subText} mt-1 font-mono">
+          <span id="${audioId}-time">00:00</span>
+          <span>Mensagem de voz</span>
+        </div>
+      </div>
+      ${m.midia_url ? `<audio id="${audioId}" src="${m.midia_url}" ontimeupdate="atualizarAudioProgresso('${audioId}')" onended="finalizarAudioPlay('${audioId}')" preload="metadata" class="hidden"></audio>` : ''}
+    </div>
+  `;
+}
+
 function renderizarCardMidia(m, isOut) {
+  if (m.tipo === 'audio' || (m.conteudo && m.conteudo.includes('[Mensagem de Voz]'))) {
+    return renderizarCardAudio(m, isOut);
+  }
+
   const bg = isOut ? 'bg-white/10 border-white/20 text-white' : 'bg-slate-50 border-slate-200/80 text-[#1d1d1f]';
   const subText = isOut ? 'text-white/70' : 'text-[#86868b]';
   const iconBg = isOut ? 'bg-white/20 text-white' : 'bg-blue-50 text-[#0071e3]';
+  const isImage = m.tipo === 'imagem';
 
   return `
     <div class="flex items-center gap-2.5 p-2 rounded-xl border ${bg} my-1">
       <div class="w-8 h-8 rounded-lg ${iconBg} flex items-center justify-center shrink-0">
-        <i data-feather="file-text" class="w-4 h-4"></i>
+        <i data-feather="${isImage ? 'image' : 'file-text'}" class="w-4 h-4"></i>
       </div>
       <div class="flex-1 min-w-0">
         <div class="text-xs font-semibold truncate">${escapeHTML(m.conteudo || 'Arquivo recebido')}</div>
@@ -761,10 +800,10 @@ function renderizarMensagens(mensagens, forcarScrollBottom = false) {
 
     const isOut = m.direcao === 'outbound';
     const hora = formatarHora(m.created_at);
-    const isMidia = m.tipo === 'documento' || m.tipo === 'imagem' || m.tipo === 'audio' || (m.conteudo && m.conteudo.includes('[Mídia / Anexo]'));
+    const isMidia = m.tipo === 'documento' || m.tipo === 'imagem' || m.tipo === 'audio' || (m.conteudo && (m.conteudo.includes('[Mídia / Anexo]') || m.conteudo.includes('[Arquivo:') || m.conteudo.includes('[Mensagem de Voz]')));
 
     if (isOut) {
-      // Bolha Enviada (Operador VitaCare)
+      // Bolha Enviada (Operador VitaCare ou Dispositivo WhatsApp)
       html += `
         <div class="flex justify-end mb-2 group">
           <div class="max-w-[85%] sm:max-w-[70%] bg-[#0071e3] text-white rounded-2xl rounded-tr-xs px-3.5 py-2.5 shadow-sm shadow-blue-500/10">
@@ -814,10 +853,260 @@ function renderizarMensagens(mensagens, forcarScrollBottom = false) {
   }
 }
 
+// ------------------------------------------------------------------------------
+// CONTROLE DE ÁUDIO (Play/Pause e Barra de Progresso)
+// ------------------------------------------------------------------------------
+function toggleAudioPlay(audioId, btnEl) {
+  const audio = document.getElementById(audioId);
+  if (!audio) return;
+
+  if (audio.paused) {
+    document.querySelectorAll('audio').forEach(a => {
+      if (a.id !== audioId && !a.paused) {
+        a.pause();
+        const otherBtn = document.querySelector(`button[onclick*="${a.id}"]`);
+        if (otherBtn) otherBtn.innerHTML = '<i data-feather="play" class="w-4 h-4 ml-0.5"></i>';
+      }
+    });
+    audio.play();
+    btnEl.innerHTML = '<i data-feather="pause" class="w-4 h-4"></i>';
+  } else {
+    audio.pause();
+    btnEl.innerHTML = '<i data-feather="play" class="w-4 h-4 ml-0.5"></i>';
+  }
+  if (window.feather) feather.replace();
+}
+
+function atualizarAudioProgresso(audioId) {
+  const audio = document.getElementById(audioId);
+  if (!audio) return;
+  const prog = document.getElementById(`${audioId}-progress`);
+  const timeEl = document.getElementById(`${audioId}-time`);
+  if (prog && audio.duration) {
+    const pct = (audio.currentTime / audio.duration) * 100;
+    prog.style.width = `${pct}%`;
+  }
+  if (timeEl) {
+    const cur = Math.floor(audio.currentTime);
+    const m = String(Math.floor(cur / 60)).padStart(2, '0');
+    const s = String(cur % 60).padStart(2, '0');
+    timeEl.textContent = `${m}:${s}`;
+  }
+}
+
+function finalizarAudioPlay(audioId) {
+  const btn = document.querySelector(`button[onclick*="${audioId}"]`);
+  if (btn) btn.innerHTML = '<i data-feather="play" class="w-4 h-4 ml-0.5"></i>';
+  const prog = document.getElementById(`${audioId}-progress`);
+  if (prog) prog.style.width = '0%';
+  if (window.feather) feather.replace();
+}
+
+function seekAudio(audioId, event, barEl) {
+  const audio = document.getElementById(audioId);
+  if (!audio || !audio.duration) return;
+  const rect = barEl.getBoundingClientRect();
+  const clickX = event.clientX - rect.left;
+  const pct = Math.max(0, Math.min(1, clickX / rect.width));
+  audio.currentTime = pct * audio.duration;
+}
+
+// ------------------------------------------------------------------------------
+// CONTROLE DE ANEXOS & ARQUIVOS
+// ------------------------------------------------------------------------------
+function tratarSelecaoArquivo(event) {
+  const file = event.target.files && event.target.files[0];
+  if (!file) return;
+
+  if (file.size > 25 * 1024 * 1024) {
+    alert('O arquivo selecionado excede o limite máximo de 25 MB.');
+    event.target.value = '';
+    return;
+  }
+
+  const reader = new FileReader();
+  reader.onload = function(e) {
+    const base64Data = e.target.result.split(',')[1];
+    anexoPendente = {
+      fileBase64: base64Data,
+      filename: file.name,
+      mimetype: file.type || 'application/octet-stream',
+      size: file.size
+    };
+
+    const previewEl = document.getElementById('chat-anexo-preview');
+    const nomeEl = document.getElementById('chat-anexo-nome');
+    const tamEl = document.getElementById('chat-anexo-tamanho');
+    if (previewEl && nomeEl && tamEl) {
+      nomeEl.textContent = file.name;
+      tamEl.textContent = `(${formatarBytes(file.size)})`;
+      previewEl.classList.remove('hidden');
+      previewEl.classList.add('flex');
+    }
+    atualizarBotoesEnvio();
+    if (window.feather) feather.replace();
+  };
+  reader.readAsDataURL(file);
+}
+
+function cancelarAnexo() {
+  anexoPendente = null;
+  const input = document.getElementById('chat-file-input');
+  if (input) input.value = '';
+  const previewEl = document.getElementById('chat-anexo-preview');
+  if (previewEl) {
+    previewEl.classList.add('hidden');
+    previewEl.classList.remove('flex');
+  }
+  atualizarBotoesEnvio();
+}
+
+function formatarBytes(bytes) {
+  if (bytes < 1024) return bytes + ' B';
+  if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + ' KB';
+  return (bytes / (1024 * 1024)).toFixed(1) + ' MB';
+}
+
+// ------------------------------------------------------------------------------
+// GRAVAÇÃO DE ÁUDIO VIA NAVEGADOR (MediaRecorder)
+// ------------------------------------------------------------------------------
+async function iniciarGravacaoAudio() {
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    audioChunks = [];
+    mediaRecorder = new MediaRecorder(stream);
+
+    mediaRecorder.ondataavailable = e => {
+      if (e.data && e.data.size > 0) audioChunks.push(e.data);
+    };
+
+    mediaRecorder.start();
+    recordingStartTime = Date.now();
+
+    const sendForm = document.getElementById('chat-send-form');
+    const recordingBar = document.getElementById('chat-recording-bar');
+    if (sendForm) sendForm.classList.add('hidden');
+    if (recordingBar) {
+      recordingBar.classList.remove('hidden');
+      recordingBar.classList.add('flex');
+    }
+
+    recordingTimer = setInterval(() => {
+      const elapsedSec = Math.floor((Date.now() - recordingStartTime) / 1000);
+      const m = String(Math.floor(elapsedSec / 60)).padStart(2, '0');
+      const s = String(elapsedSec % 60).padStart(2, '0');
+      const timerEl = document.getElementById('chat-recording-timer');
+      if (timerEl) timerEl.textContent = `${m}:${s}`;
+    }, 500);
+
+    if (window.feather) feather.replace();
+  } catch (err) {
+    console.error('Erro ao acessar microfone:', err);
+    alert('Permissão de microfone necessária para gravar mensagem de voz. Habilite o microfone no navegador.');
+  }
+}
+
+function pararStreamMicrofone() {
+  if (mediaRecorder && mediaRecorder.stream) {
+    mediaRecorder.stream.getTracks().forEach(track => track.stop());
+  }
+  if (recordingTimer) clearInterval(recordingTimer);
+  recordingTimer = null;
+
+  const sendForm = document.getElementById('chat-send-form');
+  const recordingBar = document.getElementById('chat-recording-bar');
+  if (sendForm) sendForm.classList.remove('hidden');
+  if (recordingBar) {
+    recordingBar.classList.add('hidden');
+    recordingBar.classList.remove('flex');
+  }
+}
+
+function cancelarGravacaoAudio() {
+  if (mediaRecorder && mediaRecorder.state !== 'inactive') {
+    mediaRecorder.stop();
+  }
+  audioChunks = [];
+  pararStreamMicrofone();
+}
+
+async function finalizarEEnviarAudio() {
+  if (!mediaRecorder || mediaRecorder.state === 'inactive') return;
+  if (!conversaAtivaId || !token) {
+    cancelarGravacaoAudio();
+    return;
+  }
+
+  mediaRecorder.onstop = async () => {
+    const audioBlob = new Blob(audioChunks, { type: 'audio/ogg; codecs=opus' });
+    pararStreamMicrofone();
+
+    const reader = new FileReader();
+    reader.onload = async function(e) {
+      const base64Data = e.target.result.split(',')[1];
+      try {
+        const res = await fetch(`${API_BASE}/api/conversas/${conversaAtivaId}/audio`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'Authorization': `Bearer ${token}`
+          },
+          body: JSON.stringify({
+            audioBase64: base64Data,
+            mimetype: 'audio/ogg; codecs=opus'
+          }),
+        });
+
+        if (res.ok) {
+          await carregarMensagens(conversaAtivaId, true);
+          carregarConversas();
+        } else {
+          alert('Erro ao enviar mensagem de voz pelo WhatsApp.');
+        }
+      } catch (err) {
+        console.error('Erro ao enviar áudio:', err);
+      }
+    };
+    reader.readAsDataURL(audioBlob);
+  };
+
+  mediaRecorder.stop();
+}
+
+// ------------------------------------------------------------------------------
+// INPUT DE TEXTO E TOGGLE MIC / SEND
+// ------------------------------------------------------------------------------
 function autoResizeInput(el) {
   if (!el) return;
   el.style.height = 'auto';
   el.style.height = Math.min(el.scrollHeight, 120) + 'px';
+}
+
+function tratarInputTexto(el) {
+  autoResizeInput(el);
+  atualizarBotoesEnvio();
+}
+
+function atualizarBotoesEnvio() {
+  const input = document.getElementById('chat-input-text');
+  const micBtn = document.getElementById('chat-mic-btn');
+  const sendBtn = document.getElementById('chat-send-btn');
+  if (!micBtn || !sendBtn) return;
+
+  const temTexto = input && input.value.trim().length > 0;
+  const temAnexo = !!anexoPendente;
+
+  if (temTexto || temAnexo) {
+    micBtn.classList.add('hidden');
+    micBtn.classList.remove('flex');
+    sendBtn.classList.remove('hidden');
+    sendBtn.classList.add('flex');
+  } else {
+    sendBtn.classList.add('hidden');
+    sendBtn.classList.remove('flex');
+    micBtn.classList.remove('hidden');
+    micBtn.classList.add('flex');
+  }
 }
 
 function alternarRespostasRapidas() {
@@ -836,6 +1125,7 @@ function inserirRespostaRapida(texto) {
     input.value = texto;
     input.focus();
     autoResizeInput(input);
+    atualizarBotoesEnvio();
   }
   fecharRespostasRapidas();
 }
@@ -855,11 +1145,52 @@ async function tratarEnvioMensagem(e) {
   if (!conversaAtivaId || !token) return;
 
   const input = document.getElementById('chat-input-text');
-  const texto = input.value.trim();
-  if (!texto) return;
+  const texto = (input ? input.value : '').trim();
 
+  if (!texto && !anexoPendente) return;
+
+  // 1. Envio de Arquivo / Anexo
+  if (anexoPendente) {
+    const anexo = anexoPendente;
+    cancelarAnexo();
+    if (input) {
+      input.value = '';
+      autoResizeInput(input);
+    }
+    atualizarBotoesEnvio();
+
+    try {
+      const res = await fetch(`${API_BASE}/api/conversas/${conversaAtivaId}/anexo`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${token}`
+        },
+        body: JSON.stringify({
+          fileBase64: anexo.fileBase64,
+          filename: anexo.filename,
+          mimetype: anexo.mimetype,
+          caption: texto
+        }),
+      });
+
+      if (res.ok) {
+        await carregarMensagens(conversaAtivaId, true);
+        carregarConversas();
+      } else {
+        const errData = await res.json().catch(() => ({}));
+        alert(`Não foi possível enviar anexo: ${errData.error || 'Erro no servidor'}`);
+      }
+    } catch (err) {
+      console.error('Erro ao enviar anexo:', err);
+    }
+    return;
+  }
+
+  // 2. Envio de Texto Padrão
   input.value = '';
   autoResizeInput(input);
+  atualizarBotoesEnvio();
   fecharRespostasRapidas();
 
   // Optimistic UI imediata
