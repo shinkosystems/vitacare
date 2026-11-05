@@ -75,6 +75,7 @@ let kanbanSetorFiltro = 'todos';
 let conversasPolling = null;
 let mensagensPolling = null;
 let debounceTimeout = null;
+let conversasCache = [];
 
 // Inicialização
 document.addEventListener('DOMContentLoaded', () => {
@@ -407,10 +408,35 @@ async function carregarConversas() {
     }
 
     const conversas = await res.json();
-    renderizarListaConversas(conversas);
+    conversasCache = Array.isArray(conversas) ? conversas : [];
+    renderizarListaConversas(conversasCache);
+
+    // Se há conversa ativa, sincroniza o cabeçalho caso tenha atualizado
+    if (conversaAtivaId) {
+      const convAtiva = conversasCache.find(c => c.id === conversaAtivaId);
+      if (convAtiva) atualizarCabecalhoChat(convAtiva);
+    }
   } catch (err) {
     console.error('Erro ao carregar conversas:', err);
   }
+}
+
+function formatarIdentificadorContato(chatId) {
+  if (!chatId) return 'Contato WhatsApp';
+  const raw = chatId.split('@')[0];
+  // Formata telefone brasileiro se contiver DDI 55
+  if (raw.startsWith('55') && raw.length >= 12 && raw.length <= 13) {
+    const ddd = raw.substring(2, 4);
+    const num = raw.substring(4);
+    if (num.length === 9) {
+      return `+55 (${ddd}) ${num.substring(0, 5)}-${num.substring(5)}`;
+    }
+    return `+55 (${ddd}) ${num.substring(0, 4)}-${num.substring(4)}`;
+  }
+  if (chatId.includes('@lid')) {
+    return `WhatsApp ID: ${raw}`;
+  }
+  return raw;
 }
 
 function renderizarListaConversas(conversas) {
@@ -430,7 +456,7 @@ function renderizarListaConversas(conversas) {
   conversas.forEach(c => {
     const isAtivo = c.id === conversaAtivaId;
     const itemClass = isAtivo 
-      ? 'bg-white shadow-xs border-[#e5e5ea] ring-1 ring-black/5' 
+      ? 'bg-white shadow-xs border-[#0071e3]/40 ring-2 ring-blue-500/10' 
       : 'bg-transparent hover:bg-white/60 border-transparent';
     const iniciais = extrairIniciais(c.nome_contato || c.chat_id);
     const hora = formatarHora(c.ultima_mensagem_at);
@@ -447,20 +473,24 @@ function renderizarListaConversas(conversas) {
       corAvatar = 'bg-purple-50 text-purple-700 border-purple-200/60';
     }
 
+    const nomeExibicao = (c.nome_contato && c.nome_contato !== c.chat_id.split('@')[0])
+      ? c.nome_contato
+      : formatarIdentificadorContato(c.chat_id);
+
     html += `
-      <div onclick="selecionarConversa('${c.id}')" 
+      <div onclick="selecionarConversa('${c.id}')" data-conversa-id="${c.id}"
         class="p-3 my-1 mx-1.5 rounded-2xl cursor-pointer transition-all border flex items-start gap-3 ${itemClass}">
         <div class="w-10 h-10 rounded-2xl ${corAvatar} border flex items-center justify-center font-bold text-xs shrink-0 shadow-xs">
           ${iniciais}
         </div>
         <div class="flex-1 min-w-0">
           <div class="flex items-center justify-between mb-0.5">
-            <h4 class="text-xs font-semibold text-[#1d1d1f] truncate">${c.nome_contato || c.chat_id}</h4>
+            <h4 class="text-xs font-semibold text-[#1d1d1f] truncate">${escapeHTML(nomeExibicao)}</h4>
             <span class="text-[10px] text-[#86868b] shrink-0 font-medium">${hora}</span>
           </div>
           <div class="flex items-center justify-between">
             <p class="text-[11px] text-[#86868b] truncate max-w-[170px]">
-              ${c.ultima_mensagem_preview || 'Nova conversa iniciada'}
+              ${escapeHTML(c.ultima_mensagem_preview || 'Nova conversa iniciada')}
             </p>
             ${naoLidas > 0 ? `<span class="px-1.5 py-0.2 rounded-full bg-[#0071e3] text-white text-[10px] font-bold shadow-xs">${naoLidas}</span>` : ''}
           </div>
@@ -468,7 +498,7 @@ function renderizarListaConversas(conversas) {
             <span class="text-[9px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded-full border ${corSetor}">
               ${c.setor_atual}
             </span>
-            ${c.nome_fantasia ? `<span class="text-[10px] text-slate-500 font-medium truncate max-w-[120px]">🏢 ${c.nome_fantasia}</span>` : ''}
+            ${c.nome_fantasia ? `<span class="text-[10px] text-slate-500 font-medium truncate max-w-[120px]">🏢 ${escapeHTML(c.nome_fantasia)}</span>` : ''}
           </div>
         </div>
       </div>
@@ -478,25 +508,108 @@ function renderizarListaConversas(conversas) {
   container.innerHTML = html;
 }
 
+function atualizarCabecalhoChat(conv) {
+  if (!conv) return;
+
+  const nomeEl = document.getElementById('active-chat-nome');
+  const telEl = document.getElementById('active-chat-telefone');
+  const empEl = document.getElementById('active-chat-empresa');
+  const setorEl = document.getElementById('active-chat-setor-badge');
+  const sessaoEl = document.getElementById('active-chat-sessao-badge');
+  const avatarEl = document.getElementById('active-chat-avatar');
+
+  const nomeExibicao = (conv.nome_contato && conv.nome_contato !== (conv.chat_id || '').split('@')[0])
+    ? conv.nome_contato
+    : formatarIdentificadorContato(conv.chat_id);
+
+  if (nomeEl) nomeEl.textContent = nomeExibicao;
+  if (telEl) telEl.textContent = formatarIdentificadorContato(conv.chat_id);
+
+  if (empEl) {
+    if (conv.nome_fantasia || conv.razao_social) {
+      empEl.textContent = conv.nome_fantasia || conv.razao_social;
+      empEl.parentElement.classList.add('text-slate-800');
+      empEl.parentElement.classList.remove('text-[#0071e3]');
+    } else {
+      empEl.textContent = '+ Vincular Empresa';
+      empEl.parentElement.classList.remove('text-slate-800');
+      empEl.parentElement.classList.add('text-[#0071e3]');
+    }
+  }
+
+  if (setorEl) {
+    setorEl.textContent = capitalizar(conv.setor_atual || 'Comercial');
+    if (conv.setor_atual === 'agendamento') {
+      setorEl.className = 'text-[10px] uppercase font-bold px-2 py-0.5 rounded-full bg-sky-50 text-sky-700 border border-sky-200/60 shrink-0';
+    } else if (conv.setor_atual === 'tecnico') {
+      setorEl.className = 'text-[10px] uppercase font-bold px-2 py-0.5 rounded-full bg-purple-50 text-purple-700 border border-purple-200/60 shrink-0';
+    } else {
+      setorEl.className = 'text-[10px] uppercase font-bold px-2 py-0.5 rounded-full bg-blue-50 text-[#0071e3] border border-blue-200/60 shrink-0';
+    }
+  }
+
+  if (sessaoEl) {
+    const mapaSessao = {
+      sessao_agendamento: 'Sessão Agendamento (+55 11 3567-8031)',
+      sessao_comercial: 'Sessão Comercial (+55 11 99136-2492)',
+      sessao_tecnico: 'Sessão Técnico (+55 11 99317-1657)'
+    };
+    sessaoEl.textContent = mapaSessao[conv.sessao_waha] || conv.sessao_waha || 'WhatsApp Ativo';
+    sessaoEl.classList.remove('hidden');
+  }
+
+  if (avatarEl) {
+    avatarEl.textContent = extrairIniciais(nomeExibicao);
+    if (conv.setor_atual === 'agendamento') {
+      avatarEl.className = 'w-10 h-10 rounded-2xl bg-gradient-to-tr from-sky-500 to-cyan-400 flex items-center justify-center font-bold text-white text-xs shadow-xs shrink-0 tracking-wider';
+    } else if (conv.setor_atual === 'tecnico') {
+      avatarEl.className = 'w-10 h-10 rounded-2xl bg-gradient-to-tr from-purple-600 to-indigo-500 flex items-center justify-center font-bold text-white text-xs shadow-xs shrink-0 tracking-wider';
+    } else {
+      avatarEl.className = 'w-10 h-10 rounded-2xl bg-gradient-to-tr from-[#0071e3] to-sky-400 flex items-center justify-center font-bold text-white text-xs shadow-xs shrink-0 tracking-wider';
+    }
+  }
+}
+
 async function selecionarConversa(id) {
+  if (!id) return;
   conversaAtivaId = id;
-  document.getElementById('chat-empty-state').classList.add('hidden');
-  document.getElementById('chat-active-state').classList.remove('hidden');
 
-  // Atualiza cabeçalho da conversa ativa
-  const conv = (conversasCache || []).find(c => c.id === id);
+  const emptyState = document.getElementById('chat-empty-state');
+  const activeState = document.getElementById('chat-active-state');
+  if (emptyState) emptyState.classList.add('hidden');
+  if (activeState) {
+    activeState.classList.remove('hidden');
+    activeState.classList.add('flex');
+  }
+
+  // Atualiza classe ativa nos cards da lista sem recarregar o DOM
+  document.querySelectorAll('#lista-conversas [data-conversa-id]').forEach(el => {
+    const isAtivo = el.getAttribute('data-conversa-id') === id;
+    if (isAtivo) {
+      el.className = 'p-3 my-1 mx-1.5 rounded-2xl cursor-pointer transition-all border flex items-start gap-3 bg-white shadow-xs border-[#0071e3]/40 ring-2 ring-blue-500/10';
+    } else {
+      el.className = 'p-3 my-1 mx-1.5 rounded-2xl cursor-pointer transition-all border flex items-start gap-3 bg-transparent hover:bg-white/60 border-transparent';
+    }
+  });
+
+  // Localiza conversa no cache ou busca na API
+  let conv = (conversasCache || []).find(c => c.id === id);
+  if (!conv) {
+    try {
+      const res = await fetch(`${API_BASE}/api/conversas?setor=todos`, {
+        headers: { 'Authorization': `Bearer ${token}` }
+      });
+      if (res.ok) {
+        conversasCache = await res.json();
+        conv = (conversasCache || []).find(c => c.id === id);
+      }
+    } catch (e) {
+      console.warn('Erro ao atualizar cache de conversas:', e);
+    }
+  }
+
   if (conv) {
-    const nomeEl = document.getElementById('active-chat-nome');
-    const telEl = document.getElementById('active-chat-telefone');
-    const empEl = document.getElementById('active-chat-empresa');
-    const setorEl = document.getElementById('active-chat-setor-badge');
-    const avatarEl = document.getElementById('active-chat-avatar');
-
-    if (nomeEl) nomeEl.textContent = conv.nome_contato || conv.chat_id;
-    if (telEl) telEl.textContent = (conv.chat_id || '').split('@')[0];
-    if (empEl) empEl.textContent = conv.nome_fantasia || conv.razao_social || 'Vincular Empresa';
-    if (setorEl) setorEl.textContent = capitalizar(conv.setor_atual || 'Comercial');
-    if (avatarEl) avatarEl.textContent = obterIniciais(conv.nome_contato || 'VT');
+    atualizarCabecalhoChat(conv);
   }
 
   // Mobile: Alterna visualização Split-View (Esconde lista lateral e exibe o chat)
@@ -509,13 +622,25 @@ async function selecionarConversa(id) {
     chatContent.classList.add('flex');
   }
 
+  // Inicia skeleton rápido antes de carregar as mensagens
+  const container = document.getElementById('mensagens-container');
+  if (container) {
+    container.innerHTML = `
+      <div class="h-full flex items-center justify-center p-8 text-center text-xs text-[#86868b]">
+        <div class="flex items-center gap-2">
+          <i data-feather="loader" class="w-4 h-4 animate-spin text-[#0071e3]"></i>
+          <span>Carregando mensagens em tempo real...</span>
+        </div>
+      </div>
+    `;
+    if (window.feather) feather.replace();
+  }
+
   // Polling de mensagens da conversa ativa
   if (mensagensPolling) clearInterval(mensagensPolling);
-  await carregarMensagens(id);
-  mensagensPolling = setInterval(() => carregarMensagens(id), 2500);
+  await carregarMensagens(id, true);
+  mensagensPolling = setInterval(() => carregarMensagens(id, false), 2500);
 
-  // Atualiza destaque visual na lista
-  carregarConversas();
   if (window.feather) feather.replace();
 }
 
@@ -538,7 +663,7 @@ function fecharConversaMobile() {
   if (window.feather) feather.replace();
 }
 
-async function carregarMensagens(conversaId) {
+async function carregarMensagens(conversaId, forcarScrollBottom = false) {
   if (!token || conversaId !== conversaAtivaId) return;
 
   try {
@@ -549,46 +674,136 @@ async function carregarMensagens(conversaId) {
     if (!res.ok) return;
 
     const mensagens = await res.json();
-    renderizarMensagens(mensagens);
+    renderizarMensagens(mensagens, forcarScrollBottom);
   } catch (err) {
     console.error('Erro ao carregar mensagens:', err);
   }
 }
 
-function renderizarMensagens(mensagens) {
+function formatarDataDivisor(dateStr) {
+  if (!dateStr) return 'Hoje';
+  const d = new Date(dateStr);
+  if (isNaN(d.getTime())) return 'Hoje';
+
+  const hoje = new Date();
+  const ontem = new Date();
+  ontem.setDate(hoje.getDate() - 1);
+
+  if (d.toDateString() === hoje.toDateString()) return 'Hoje';
+  if (d.toDateString() === ontem.toDateString()) return 'Ontem';
+
+  return d.toLocaleDateString('pt-BR', { day: '2-digit', month: 'long', year: 'numeric' });
+}
+
+function renderizarCardMidia(m, isOut) {
+  const bg = isOut ? 'bg-white/10 border-white/20 text-white' : 'bg-slate-50 border-slate-200/80 text-[#1d1d1f]';
+  const subText = isOut ? 'text-white/70' : 'text-[#86868b]';
+  const iconBg = isOut ? 'bg-white/20 text-white' : 'bg-blue-50 text-[#0071e3]';
+
+  return `
+    <div class="flex items-center gap-2.5 p-2 rounded-xl border ${bg} my-1">
+      <div class="w-8 h-8 rounded-lg ${iconBg} flex items-center justify-center shrink-0">
+        <i data-feather="file-text" class="w-4 h-4"></i>
+      </div>
+      <div class="flex-1 min-w-0">
+        <div class="text-xs font-semibold truncate">${escapeHTML(m.conteudo || 'Arquivo recebido')}</div>
+        <div class="text-[10px] ${subText}">Anexo do WhatsApp</div>
+      </div>
+      ${m.midia_url ? `
+        <a href="${m.midia_url}" target="_blank" class="p-1.5 rounded-lg ${isOut ? 'hover:bg-white/20' : 'hover:bg-slate-200'} transition">
+          <i data-feather="download" class="w-3.5 h-3.5"></i>
+        </a>
+      ` : ''}
+    </div>
+  `;
+}
+
+function renderizarMensagens(mensagens, forcarScrollBottom = false) {
   const container = document.getElementById('mensagens-container');
   if (!container) return;
 
-  const isAtBottom = container.scrollHeight - container.scrollTop <= container.clientHeight + 100;
+  const isAtBottom = forcarScrollBottom || (container.scrollHeight - container.scrollTop <= container.clientHeight + 140);
 
-  if (mensagens.length === 0) {
+  if (!mensagens || mensagens.length === 0) {
     container.innerHTML = `
-      <div class="text-center p-8 text-xs text-[#86868b]">
-        Nenhuma mensagem trocada ainda. Envie a primeira mensagem abaixo!
+      <div class="h-full flex flex-col items-center justify-center p-8 text-center">
+        <div class="w-12 h-12 rounded-2xl bg-white border border-[#e5e5ea] flex items-center justify-center text-[#86868b] mb-3 shadow-2xs">
+          <i data-feather="message-square" class="w-6 h-6 text-[#0071e3]"></i>
+        </div>
+        <p class="text-xs font-semibold text-[#1d1d1f]">Inicie o atendimento</p>
+        <p class="text-[11px] text-[#86868b] mt-0.5 max-w-xs">
+          Nenhuma mensagem nesta conversa ainda. Envie uma resposta abaixo para iniciar o contato com o cliente.
+        </p>
       </div>
     `;
+    if (window.feather) feather.replace();
     return;
   }
 
   let html = '';
-  mensagens.forEach(m => {
-    const isOut = m.direcao === 'outbound';
-    const alignClass = isOut ? 'justify-end' : 'justify-start';
-    const bubbleClass = isOut ? 'chat-bubble-out' : 'chat-bubble-in';
-    const hora = formatarHora(m.created_at);
+  let lastDateKey = null;
 
-    html += `
-      <div class="flex ${alignClass}">
-        <div class="max-w-[75%] rounded-2xl p-3 shadow-xs ${bubbleClass}">
-          ${isOut && m.operador_nome ? `<div class="text-[10px] font-semibold text-white/80 mb-0.5">${m.operador_nome}</div>` : ''}
-          <div class="text-xs leading-relaxed whitespace-pre-wrap">${escapeHTML(m.conteudo)}</div>
-          <div class="text-[9px] mt-1 text-right opacity-70 flex items-center justify-end gap-1 font-medium">
-            <span>${hora}</span>
-            ${isOut ? '<i data-feather="check" class="w-2.5 h-2.5"></i>' : ''}
+  mensagens.forEach(m => {
+    const dataMsg = new Date(m.created_at);
+    const dateKey = isNaN(dataMsg.getTime()) ? '' : dataMsg.toISOString().split('T')[0];
+
+    // Divisor de Data estilo WhatsApp / Apple HIG
+    if (dateKey && dateKey !== lastDateKey) {
+      lastDateKey = dateKey;
+      html += `
+        <div class="flex justify-center my-3.5 sticky top-2 z-10 pointer-events-none">
+          <span class="px-3.5 py-1 bg-white/90 backdrop-blur-md border border-[#e5e5ea] text-[#86868b] text-[11px] font-semibold rounded-full shadow-2xs pointer-events-auto">
+            ${formatarDataDivisor(m.created_at)}
+          </span>
+        </div>
+      `;
+    }
+
+    const isOut = m.direcao === 'outbound';
+    const hora = formatarHora(m.created_at);
+    const isMidia = m.tipo === 'documento' || m.tipo === 'imagem' || m.tipo === 'audio' || (m.conteudo && m.conteudo.includes('[Mídia / Anexo]'));
+
+    if (isOut) {
+      // Bolha Enviada (Operador VitaCare)
+      html += `
+        <div class="flex justify-end mb-2 group">
+          <div class="max-w-[85%] sm:max-w-[70%] bg-[#0071e3] text-white rounded-2xl rounded-tr-xs px-3.5 py-2.5 shadow-sm shadow-blue-500/10">
+            ${m.operador_nome ? `
+              <div class="text-[10px] font-semibold text-white/80 mb-0.5 flex items-center gap-1">
+                <span>👤 ${escapeHTML(m.operador_nome)}</span>
+              </div>
+            ` : ''}
+            
+            ${isMidia ? renderizarCardMidia(m, true) : `
+              <div class="text-[13px] leading-relaxed whitespace-pre-wrap select-text text-white break-words">${escapeHTML(m.conteudo)}</div>
+            `}
+            
+            <div class="text-[10px] text-white/80 font-medium mt-1 flex items-center justify-end gap-1">
+              <span>${hora}</span>
+              <svg class="w-3.5 h-3.5 text-sky-200 inline shrink-0" viewBox="0 0 16 15" fill="none">
+                <path d="M15.01 3.316l-7.79 8.01a.75.75 0 01-1.077 0L2.99 8.173a.75.75 0 111.08-1.042l2.613 2.708 7.25-7.46a.75.75 0 011.077.937z" fill="currentColor"/>
+                <path d="M12.01 3.316l-7.79 8.01a.75.75 0 01-1.077 0L.09 8.173a.75.75 0 111.08-1.042l2.613 2.708 7.25-7.46a.75.75 0 011.077.937z" fill="currentColor"/>
+              </svg>
+            </div>
           </div>
         </div>
-      </div>
-    `;
+      `;
+    } else {
+      // Bolha Recebida (Cliente / Paciente / RH)
+      html += `
+        <div class="flex justify-start mb-2 group">
+          <div class="max-w-[85%] sm:max-w-[70%] bg-white border border-[#e5e5ea] text-[#1d1d1f] rounded-2xl rounded-tl-xs px-3.5 py-2.5 shadow-2xs">
+            ${isMidia ? renderizarCardMidia(m, false) : `
+              <div class="text-[13px] leading-relaxed whitespace-pre-wrap select-text text-[#1d1d1f] break-words">${escapeHTML(m.conteudo)}</div>
+            `}
+            
+            <div class="text-[10px] text-[#86868b] font-medium mt-1 flex items-center justify-end gap-1">
+              <span>${hora}</span>
+            </div>
+          </div>
+        </div>
+      `;
+    }
   });
 
   container.innerHTML = html;
@@ -599,7 +814,36 @@ function renderizarMensagens(mensagens) {
   }
 }
 
+function autoResizeInput(el) {
+  if (!el) return;
+  el.style.height = 'auto';
+  el.style.height = Math.min(el.scrollHeight, 120) + 'px';
+}
+
+function alternarRespostasRapidas() {
+  const pop = document.getElementById('popover-respostas-rapidas');
+  if (pop) pop.classList.toggle('hidden');
+}
+
+function fecharRespostasRapidas() {
+  const pop = document.getElementById('popover-respostas-rapidas');
+  if (pop) pop.classList.add('hidden');
+}
+
+function inserirRespostaRapida(texto) {
+  const input = document.getElementById('chat-input-text');
+  if (input) {
+    input.value = texto;
+    input.focus();
+    autoResizeInput(input);
+  }
+  fecharRespostasRapidas();
+}
+
 function tratarKeyDownChat(e) {
+  const input = document.getElementById('chat-input-text');
+  if (input) autoResizeInput(input);
+
   if (e.key === 'Enter' && !e.shiftKey) {
     e.preventDefault();
     tratarEnvioMensagem(e);
@@ -615,6 +859,31 @@ async function tratarEnvioMensagem(e) {
   if (!texto) return;
 
   input.value = '';
+  autoResizeInput(input);
+  fecharRespostasRapidas();
+
+  // Optimistic UI imediata
+  const container = document.getElementById('mensagens-container');
+  if (container) {
+    const hora = new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+    const tempHtml = `
+      <div class="flex justify-end mb-2 group opacity-85" id="msg-temp-sending">
+        <div class="max-w-[85%] sm:max-w-[70%] bg-[#0071e3] text-white rounded-2xl rounded-tr-xs px-3.5 py-2.5 shadow-sm shadow-blue-500/10">
+          <div class="text-[10px] font-semibold text-white/80 mb-0.5 flex items-center gap-1">
+            <span>👤 ${escapeHTML((usuario && usuario.nome) || 'Você')}</span>
+          </div>
+          <div class="text-[13px] leading-relaxed whitespace-pre-wrap select-text text-white break-words">${escapeHTML(texto)}</div>
+          <div class="text-[10px] text-white/80 font-medium mt-1 flex items-center justify-end gap-1">
+            <span>${hora}</span>
+            <i data-feather="clock" class="w-2.5 h-2.5 inline animate-pulse"></i>
+          </div>
+        </div>
+      </div>
+    `;
+    container.insertAdjacentHTML('beforeend', tempHtml);
+    container.scrollTop = container.scrollHeight;
+    if (window.feather) feather.replace();
+  }
 
   try {
     const res = await fetch(`${API_BASE}/api/conversas/${conversaAtivaId}/mensagens`, {
@@ -627,9 +896,11 @@ async function tratarEnvioMensagem(e) {
     });
 
     if (res.ok) {
-      await carregarMensagens(conversaAtivaId);
-      const container = document.getElementById('mensagens-container');
-      if (container) container.scrollTop = container.scrollHeight;
+      await carregarMensagens(conversaAtivaId, true);
+      carregarConversas();
+    } else {
+      const errData = await res.json().catch(() => ({}));
+      alert(`Não foi possível enviar: ${errData.error || 'Erro no servidor'}`);
     }
   } catch (err) {
     console.error('Erro ao enviar mensagem:', err);

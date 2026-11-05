@@ -250,61 +250,99 @@
         <div id="chat-active-state" class="flex-1 flex flex-col hidden">
           
           <!-- Header da Conversa (Apple Frosted Bar) -->
-          <div class="h-16 bg-white/85 backdrop-blur-xl border-b border-[#e5e5ea] flex items-center justify-between px-6 shrink-0">
-            <div class="flex items-center gap-2 sm:gap-3">
+          <div class="h-16 bg-white/90 backdrop-blur-xl border-b border-[#e5e5ea] flex items-center justify-between px-4 sm:px-6 shrink-0 z-20">
+            <div class="flex items-center gap-2.5 sm:gap-3.5 min-w-0">
               <!-- Botão Voltar para Lista no iPhone -->
-              <button onclick="fecharConversaMobile()" class="md:hidden p-1.5 -ml-2 text-[#0071e3] hover:bg-blue-50 rounded-xl flex items-center gap-0.5 text-xs font-semibold">
+              <button onclick="fecharConversaMobile()" class="md:hidden p-1.5 -ml-1 text-[#0071e3] hover:bg-blue-50 rounded-xl flex items-center gap-0.5 text-xs font-semibold">
                 <i data-feather="chevron-left" class="w-5 h-5"></i>
                 <span class="sr-only">Voltar</span>
               </button>
-              <div id="active-chat-avatar" class="w-9 h-9 sm:w-10 sm:h-10 rounded-2xl bg-gradient-to-tr from-[#0071e3] to-sky-400 flex items-center justify-center font-bold text-white text-xs shadow-sm shrink-0">
+              <div id="active-chat-avatar" class="w-10 h-10 rounded-2xl bg-gradient-to-tr from-[#0071e3] to-sky-400 flex items-center justify-center font-bold text-white text-xs shadow-xs shrink-0 tracking-wider">
                 VT
               </div>
-              <div>
-                <div class="flex items-center gap-2">
-                  <h2 id="active-chat-nome" class="text-sm font-semibold text-[#1d1d1f]">Nome do Cliente</h2>
-                  <span id="active-chat-setor-badge" class="text-[10px] uppercase font-bold px-2 py-0.5 rounded-full bg-blue-50 text-[#0071e3] border border-blue-200/60">
+              <div class="min-w-0">
+                <div class="flex items-center gap-2 truncate">
+                  <h2 id="active-chat-nome" class="text-sm font-semibold text-[#1d1d1f] truncate">Nome do Cliente</h2>
+                  <span id="active-chat-setor-badge" class="text-[10px] uppercase font-bold px-2 py-0.5 rounded-full bg-blue-50 text-[#0071e3] border border-blue-200/60 shrink-0">
                     Comercial
                   </span>
+                  <span id="active-chat-sessao-badge" class="hidden lg:inline-flex text-[10px] font-medium px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 border border-slate-200/80 shrink-0">
+                    Sessão
+                  </span>
                 </div>
-                <div class="flex items-center gap-2 text-xs text-[#86868b] mt-0.5">
-                  <span id="active-chat-telefone">Telefone</span>
-                  <span>•</span>
-                  <button onclick="abrirModalVincularEmpresa()" id="active-chat-empresa-btn" title="Clique para vincular a uma empresa"
-                    class="hover:underline inline-flex items-center gap-1 text-[#0071e3] font-semibold text-xs transition">
-                    <i data-feather="link" class="w-3 h-3"></i>
-                    <span id="active-chat-empresa">Vincular Empresa</span>
+                <div class="flex items-center gap-2 text-xs text-[#86868b] mt-0.5 truncate">
+                  <span id="active-chat-telefone" class="truncate font-mono text-[11px]">Telefone</span>
+                  <span class="text-slate-300">•</span>
+                  <button onclick="abrirModalVincularEmpresa()" id="active-chat-empresa-btn" title="Clique para vincular a uma empresa cliente"
+                    class="hover:underline inline-flex items-center gap-1 text-[#0071e3] font-semibold text-xs transition truncate">
+                    <i data-feather="link" class="w-3 h-3 shrink-0"></i>
+                    <span id="active-chat-empresa" class="truncate">Vincular Empresa</span>
                   </button>
                 </div>
               </div>
             </div>
 
             <!-- Ações Rápidas -->
-            <div class="flex items-center gap-2">
+            <div class="flex items-center gap-2 shrink-0">
               <button onclick="abrirModalTransferir()" 
-                class="px-3.5 py-1.5 bg-white hover:bg-slate-50 text-slate-700 text-xs font-medium rounded-xl border border-[#e5e5ea] shadow-xs transition flex items-center gap-1.5">
+                class="px-3 py-1.5 bg-white hover:bg-slate-50 text-slate-700 text-xs font-medium rounded-xl border border-[#e5e5ea] shadow-2xs transition flex items-center gap-1.5">
                 <i data-feather="repeat" class="w-3.5 h-3.5 text-[#0071e3]"></i>
-                <span>Transferir Fila</span>
+                <span class="hidden sm:inline">Transferir Fila</span>
               </button>
               <button onclick="abrirModalCriarDemanda()" 
                 class="px-3.5 py-1.5 bg-[#0071e3] hover:bg-[#0077ed] text-white text-xs font-semibold rounded-xl shadow-xs transition flex items-center gap-1.5">
                 <i data-feather="plus-square" class="w-3.5 h-3.5"></i>
-                <span>Criar Tarefa</span>
+                <span class="hidden sm:inline">Criar Tarefa</span>
               </button>
             </div>
           </div>
 
-          <!-- Mensagens Históricas (Scrollable) -->
-          <div id="mensagens-container" class="flex-1 overflow-y-auto p-6 space-y-3">
+          <!-- Mensagens Históricas (Scrollable Canvas WhatsApp Apple) -->
+          <div id="mensagens-container" class="flex-1 overflow-y-auto px-4 py-4 sm:px-6 sm:py-5 space-y-1">
             <!-- Mensagens injetadas via JS -->
           </div>
 
-          <!-- Barra de Envio de Mensagem (Apple Capsule Input) -->
-          <div class="p-3.5 bg-white/80 backdrop-blur-xl border-t border-[#e5e5ea] shrink-0">
+          <!-- Barra de Envio de Mensagem (Apple Capsule Input + Quick Replies) -->
+          <div class="p-3 sm:px-6 bg-white/90 backdrop-blur-xl border-t border-[#e5e5ea] shrink-0 relative">
+            
+            <!-- Gaveta de Respostas Rápidas (Popover Canned Templates) -->
+            <div id="popover-respostas-rapidas" class="hidden absolute bottom-full left-4 sm:left-6 right-4 sm:right-6 mb-2 bg-white/95 backdrop-blur-xl border border-[#e5e5ea] rounded-2xl shadow-xl p-3.5 z-30 max-w-2xl">
+              <div class="flex items-center justify-between pb-2 mb-2 border-b border-[#e5e5ea]/80">
+                <span class="text-xs font-semibold text-[#1d1d1f] flex items-center gap-1.5">
+                  <i data-feather="zap" class="w-3.5 h-3.5 text-amber-500"></i>
+                  Respostas Rápidas (Modelos de Atendimento)
+                </span>
+                <button type="button" onclick="fecharRespostasRapidas()" class="text-[#86868b] hover:text-[#1d1d1f] p-1 rounded-lg">
+                  <i data-feather="x" class="w-3.5 h-3.5"></i>
+                </button>
+              </div>
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-1.5 max-h-48 overflow-y-auto">
+                <button type="button" onclick="inserirRespostaRapida('Olá! Como posso ajudar hoje?')" class="text-left p-2.5 rounded-xl text-xs hover:bg-slate-50 border border-slate-100 text-slate-700 transition">
+                  👋 <strong>Saudação Geral</strong><br><span class="text-[11px] text-[#86868b]">Olá! Como posso ajudar hoje?</span>
+                </button>
+                <button type="button" onclick="inserirRespostaRapida('Para agendamento de exame ocupacional, favor informar: Nome completo, CPF, Função e Data pretendida.')" class="text-left p-2.5 rounded-xl text-xs hover:bg-slate-50 border border-slate-100 text-slate-700 transition">
+                  🩺 <strong>Agendamento RH</strong><br><span class="text-[11px] text-[#86868b]">Nome, CPF, Função e Data pretendida...</span>
+                </button>
+                <button type="button" onclick="inserirRespostaRapida('Seu ASO / Laudo está concluído e já disponível para visualização e download no Portal do RH.')" class="text-left p-2.5 rounded-xl text-xs hover:bg-slate-50 border border-slate-100 text-slate-700 transition">
+                  📄 <strong>Laudo / ASO Concluído</strong><br><span class="text-[11px] text-[#86868b]">Documento disponível no Portal RH...</span>
+                </button>
+                <button type="button" onclick="inserirRespostaRapida('Um momento, por favor. Estou consultando nosso time técnico e retorno em instantes.')" class="text-left p-2.5 rounded-xl text-xs hover:bg-slate-50 border border-slate-100 text-slate-700 transition">
+                  ⏳ <strong>Em Análise Técnica</strong><br><span class="text-[11px] text-[#86868b]">Estou consultando nosso time técnico...</span>
+                </button>
+              </div>
+            </div>
+
             <form id="chat-send-form" class="flex items-end gap-2 max-w-4xl mx-auto">
+              <!-- Botão Atalho Respostas Rápidas -->
+              <button type="button" onclick="alternarRespostasRapidas()" title="Respostas Rápidas"
+                class="h-9 w-9 text-[#86868b] hover:text-[#0071e3] hover:bg-blue-50/80 rounded-xl flex items-center justify-center transition shrink-0 border border-transparent hover:border-blue-100">
+                <i data-feather="zap" class="w-4 h-4"></i>
+              </button>
+
               <div class="flex-1 bg-[#ebebed] focus-within:bg-white border border-transparent focus-within:border-[#0071e3] rounded-2xl focus-within:ring-2 focus-within:ring-blue-500/15 transition-all flex items-center px-4 py-2">
-                <textarea id="chat-input-text" rows="1" placeholder="Digite uma resposta para o cliente... (Enter envia)"
+                <textarea id="chat-input-text" rows="1" placeholder="Digite uma resposta para o cliente... (Enter envia, Shift+Enter pula linha)"
                   onkeydown="tratarKeyDownChat(event)"
+                  oninput="autoResizeInput(this)"
                   class="w-full bg-transparent text-xs text-[#1d1d1f] placeholder-[#86868b] resize-none focus:outline-none max-h-32 leading-relaxed"></textarea>
               </div>
               <button type="submit" id="chat-send-btn"
