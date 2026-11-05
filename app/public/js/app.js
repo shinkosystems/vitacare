@@ -724,7 +724,7 @@ function renderizarCardAudio(m, isOut) {
           <span>Mensagem de voz</span>
         </div>
       </div>
-      ${m.midia_url ? `<audio id="${audioId}" src="${m.midia_url}" ontimeupdate="atualizarAudioProgresso('${audioId}')" onended="finalizarAudioPlay('${audioId}')" preload="metadata" class="hidden"></audio>` : ''}
+      ${m.midia_url ? `<audio id="${audioId}" src="${m.midia_url}" ontimeupdate="atualizarAudioProgresso('${audioId}')" onended="finalizarAudioPlay('${audioId}')" onloadedmetadata="carregarAudioDuracao('${audioId}')" preload="metadata" class="hidden"></audio>` : ''}
     </div>
   `;
 }
@@ -734,10 +734,26 @@ function renderizarCardMidia(m, isOut) {
     return renderizarCardAudio(m, isOut);
   }
 
+  const isImage = m.tipo === 'imagem';
+
+  // Pré-visualização nativa para imagens recebidas ou enviadas
+  if (isImage && m.midia_url) {
+    const legendaLimpa = (m.conteudo && !m.conteudo.includes('[Mídia / Anexo]') && !m.conteudo.startsWith('[Arquivo:')) 
+      ? m.conteudo.replace(/\s*\([^)]+\)$/, '') 
+      : '';
+    return `
+      <div class="my-1 rounded-xl overflow-hidden max-w-xs cursor-pointer group/img relative" onclick="window.open('${m.midia_url}', '_blank')">
+        <img src="${m.midia_url}" alt="Imagem do WhatsApp" class="max-h-64 w-full object-cover rounded-xl transition duration-200 group-hover/img:scale-[1.01] shadow-2xs border ${isOut ? 'border-white/20' : 'border-[#e5e5ea]'}" loading="lazy" />
+        ${legendaLimpa ? `
+          <div class="mt-1.5 text-xs ${isOut ? 'text-white' : 'text-[#1d1d1f]'} leading-snug px-0.5">${escapeHTML(legendaLimpa)}</div>
+        ` : ''}
+      </div>
+    `;
+  }
+
   const bg = isOut ? 'bg-white/10 border-white/20 text-white' : 'bg-slate-50 border-slate-200/80 text-[#1d1d1f]';
   const subText = isOut ? 'text-white/70' : 'text-[#86868b]';
   const iconBg = isOut ? 'bg-white/20 text-white' : 'bg-blue-50 text-[#0071e3]';
-  const isImage = m.tipo === 'imagem';
 
   return `
     <div class="flex items-center gap-2.5 p-2 rounded-xl border ${bg} my-1">
@@ -900,6 +916,18 @@ function finalizarAudioPlay(audioId) {
   const prog = document.getElementById(`${audioId}-progress`);
   if (prog) prog.style.width = '0%';
   if (window.feather) feather.replace();
+}
+
+function carregarAudioDuracao(audioId) {
+  const audio = document.getElementById(audioId);
+  if (!audio || !audio.duration || isNaN(audio.duration)) return;
+  const timeEl = document.getElementById(`${audioId}-time`);
+  if (timeEl) {
+    const dur = Math.floor(audio.duration);
+    const m = String(Math.floor(dur / 60)).padStart(2, '0');
+    const s = String(dur % 60).padStart(2, '0');
+    timeEl.textContent = `${m}:${s}`;
+  }
 }
 
 function seekAudio(audioId, event, barEl) {

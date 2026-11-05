@@ -12,6 +12,7 @@ require('dotenv').config();
 const express = require('express');
 const cors = require('cors');
 const path = require('path');
+const fs = require('fs');
 const { Pool } = require('pg');
 const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
@@ -105,6 +106,31 @@ const clienteAuthMiddleware = (req, res, next) => {
     return res.status(401).json({ error: 'Sessão expirada ou inválida. Faça login novamente no portal.' });
   }
 };
+
+// ------------------------------------------------------------------------------
+// PROXY DE MÍDIA / ARQUIVOS DO WAHA (Áudios, Imagens e Documentos)
+// ------------------------------------------------------------------------------
+app.get('/api/arquivos/:session/:filename', async (req, res) => {
+  const { session, filename } = req.params;
+  try {
+    const wahaRes = await fetch(`${WAHA_URL}/api/files/${session}/${filename}`, {
+      headers: { 'X-Api-Key': WAHA_API_KEY },
+    });
+
+    if (!wahaRes.ok) {
+      return res.status(wahaRes.status).send('Arquivo não encontrado no WAHA');
+    }
+
+    const contentType = wahaRes.headers.get('content-type') || 'application/octet-stream';
+    res.setHeader('Content-Type', contentType);
+    res.setHeader('Cache-Control', 'public, max-age=86400');
+    const buffer = await wahaRes.arrayBuffer();
+    return res.send(Buffer.from(buffer));
+  } catch (err) {
+    console.error('[Media Proxy Error]:', err.message);
+    return res.status(500).send('Erro ao carregar arquivo de mídia');
+  }
+});
 
 // ------------------------------------------------------------------------------
 // 1. ROTAS DE AUTENTICAÇÃO
@@ -290,17 +316,41 @@ app.post('/webhook/waha', async (req, res) => {
 
       if (!chatId || chatId === 'status@broadcast') return;
 
-      const wahaMsgId = payload.id;
+      const wahaMsgId = payload.id 
+        || (payload._data?.key ? `${payload._data.key.fromMe ? 'true' : 'false'}_${payload._data.key.remoteJid}_${payload._data.key.id}` : null) 
+        || payload._data?.key?.id 
+        || null;
+
+      const mediaUrl = payload.media?.url 
+        ? payload.media.url.replace(/^https?:\/\/[^\/]+\/api\/files\//, '/vitacare/api/arquivos/') 
+        : null;
 
       // Evita duplicidade se a mensagem já foi salva previamente
       if (wahaMsgId) {
         const existing = await pool.query('SELECT id FROM mensagens WHERE waha_message_id = $1', [wahaMsgId]);
-        if (existing.rows.length > 0) return;
+        if (existing.rows.length > 0) {
+          if (mediaUrl) {
+            await pool.query('UPDATE mensagens SET midia_url = $1 WHERE id = $2 AND midia_url IS NULL', [mediaUrl, existing.rows[0].id]);
+          }
+          return;
+        }
       }
 
       const pushName = payload._data?.pushName || payload._data?.notifyName || payload.pushName;
       const remoteJidAlt = payload._data?.key?.remoteJidAlt;
-      const corpoMensagem = payload.body || (payload.hasMedia ? '[Mídia / Anexo]' : '');
+      let corpoMensagem = payload.body || '';
+
+      // Determina tipo de mensagem
+      let tipoMsg = 'texto';
+      if (payload.hasMedia) {
+        const isAudio = payload._data?.message?.audioMessage || payload.media?.mimetype?.includes('audio') || payload.media?.filename?.endsWith('.oga');
+        const isImage = payload._data?.message?.imageMessage || payload.media?.mimetype?.includes('image');
+        tipoMsg = isAudio ? 'audio' : (isImage ? 'imagem' : 'documento');
+        if (!corpoMensagem) {
+          corpoMensagem = isAudio ? '[Mensagem de Voz]' : '[Mídia / Anexo]';
+        }
+      }
+
       if (!corpoMensagem && !payload.hasMedia) return;
 
       // Mapeia a sessão para o setor padrão inicial
@@ -360,16 +410,28 @@ app.post('/webhook/waha', async (req, res) => {
         conversaId = novaConversa.rows[0].id;
       }
 
-      // 2. Determina tipo e insere no banco
-      let tipoMsg = 'texto';
-      if (payload.hasMedia) {
-        const isAudio = payload._data?.message?.audioMessage || payload.media?.mimetype?.includes('audio');
-        const isImage = payload._data?.message?.imageMessage || payload.media?.mimetype?.includes('image');
-        tipoMsg = isAudio ? 'audio' : (isImage ? 'imagem' : 'documento');
-      }
-
       const direcao = isFromMe ? 'outbound' : 'inbound';
-      const mediaUrl = payload.media?.url || null;
+
+      // Se for outbound, checa se é uma mensagem recém-enviada pelo operador que ainda não tinha o ID vinculado
+      if (isFromMe) {
+        const recentOut = await pool.query(
+          `SELECT id FROM mensagens 
+           WHERE conversa_id = $1 
+             AND direcao = 'outbound' 
+             AND (waha_message_id IS NULL OR waha_message_id = $2)
+             AND created_at >= NOW() - INTERVAL '45 seconds'
+           ORDER BY created_at DESC LIMIT 1`,
+          [conversaId, wahaMsgId]
+        );
+
+        if (recentOut.rows.length > 0) {
+          await pool.query(
+            'UPDATE mensagens SET waha_message_id = $1, midia_url = COALESCE($2, midia_url) WHERE id = $3',
+            [wahaMsgId, mediaUrl, recentOut.rows[0].id]
+          );
+          return;
+        }
+      }
 
       await pool.query(
         `INSERT INTO mensagens (conversa_id, direcao, tipo, conteudo, waha_message_id, midia_url, lida)
@@ -516,27 +578,82 @@ async function sincronizarMensagensWAHA(conversaId) {
 
     for (const m of msgs) {
       if (!m.id) continue;
-      const existing = await pool.query('SELECT id FROM mensagens WHERE waha_message_id = $1', [m.id]);
-      if (existing.rows.length === 0) {
-        const isFromMe = m.fromMe === true;
-        const direcao = isFromMe ? 'outbound' : 'inbound';
-        let tipo = 'texto';
-        if (m.hasMedia) {
-          const isAudio = m._data?.message?.audioMessage || m.media?.mimetype?.includes('audio');
-          const isImage = m._data?.message?.imageMessage || m.media?.mimetype?.includes('image');
-          tipo = isAudio ? 'audio' : (isImage ? 'imagem' : 'documento');
+
+      const isFromMe = m.fromMe === true;
+      const direcao = isFromMe ? 'outbound' : 'inbound';
+      let tipo = 'texto';
+      if (m.hasMedia) {
+        const isAudio = m._data?.message?.audioMessage || m.media?.mimetype?.includes('audio') || m.media?.filename?.endsWith('.oga');
+        const isImage = m._data?.message?.imageMessage || m.media?.mimetype?.includes('image');
+        tipo = isAudio ? 'audio' : (isImage ? 'imagem' : 'documento');
+      }
+      const corpo = m.body || (m.hasMedia ? (tipo === 'audio' ? '[Mensagem de Voz]' : '[Mídia / Anexo]') : '');
+      if (!corpo && !m.hasMedia) continue;
+
+      let mediaUrl = null;
+      if (m.media?.url) {
+        try {
+          const uploadDir = path.join(__dirname, 'public', 'uploads', 'waha');
+          if (!fs.existsSync(uploadDir)) fs.mkdirSync(uploadDir, { recursive: true });
+          const ext = m.media.filename ? path.extname(m.media.filename) : (tipo === 'audio' ? '.oga' : (tipo === 'imagem' ? '.png' : ''));
+          const safeName = `${sessao_waha}_${(m.id || Date.now().toString()).replace(/[^a-zA-Z0-9_-]/g, '_')}${ext}`;
+          const filePath = path.join(uploadDir, safeName);
+          if (!fs.existsSync(filePath)) {
+            const dlRes = await fetch(m.media.url.replace('localhost:3000', 'vitacare-waha:3000'), {
+              headers: { 'X-Api-Key': WAHA_API_KEY },
+            });
+            if (dlRes.ok) {
+              const buf = await dlRes.arrayBuffer();
+              fs.writeFileSync(filePath, Buffer.from(buf));
+              mediaUrl = `/vitacare/uploads/waha/${safeName}`;
+            }
+          } else {
+            mediaUrl = `/vitacare/uploads/waha/${safeName}`;
+          }
+        } catch (dlErr) {
+          console.warn('[WAHA Cache Media Warning]:', dlErr.message);
         }
-        const corpo = m.body || (m.hasMedia ? '[Mídia / Anexo]' : '');
-        if (!corpo && !m.hasMedia) continue;
+        if (!mediaUrl) {
+          mediaUrl = m.media.url.replace(/^https?:\/\/[^\/]+\/api\/files\//, '/vitacare/api/arquivos/');
+        }
+      }
+      const dataEnvio = m.timestamp ? new Date(m.timestamp * 1000) : new Date();
 
-        const mediaUrl = m.media?.url || null;
-        const dataEnvio = m.timestamp ? new Date(m.timestamp * 1000) : new Date();
+      const existing = await pool.query('SELECT id FROM mensagens WHERE waha_message_id = $1', [m.id]);
+      if (existing.rows.length > 0) {
+        if (mediaUrl) {
+          await pool.query('UPDATE mensagens SET midia_url = $1 WHERE id = $2 AND midia_url IS NULL', [mediaUrl, existing.rows[0].id]);
+        }
+      } else {
+        let matchedRecent = false;
+        if (isFromMe) {
+          const recentOut = await pool.query(
+            `SELECT id FROM mensagens 
+             WHERE conversa_id = $1 
+               AND direcao = 'outbound' 
+               AND (waha_message_id IS NULL OR waha_message_id = $2)
+               AND created_at >= $3::timestamptz - INTERVAL '60 seconds'
+               AND created_at <= $3::timestamptz + INTERVAL '60 seconds'
+             ORDER BY created_at DESC LIMIT 1`,
+            [conversaId, m.id, dataEnvio]
+          );
 
-        await pool.query(
-          `INSERT INTO mensagens (conversa_id, direcao, tipo, conteudo, waha_message_id, midia_url, lida, created_at)
-           VALUES ($1, $2, $3, $4, $5, $6, TRUE, $7)`,
-          [conversaId, direcao, tipo, corpo, m.id, mediaUrl, dataEnvio]
-        );
+          if (recentOut.rows.length > 0) {
+            await pool.query(
+              'UPDATE mensagens SET waha_message_id = $1, midia_url = COALESCE($2, midia_url), tipo = COALESCE(NULLIF(tipo, \'texto\'), $3) WHERE id = $4',
+              [m.id, mediaUrl, tipo, recentOut.rows[0].id]
+            );
+            matchedRecent = true;
+          }
+        }
+
+        if (!matchedRecent) {
+          await pool.query(
+            `INSERT INTO mensagens (conversa_id, direcao, tipo, conteudo, waha_message_id, midia_url, lida, created_at)
+             VALUES ($1, $2, $3, $4, $5, $6, TRUE, $7)`,
+            [conversaId, direcao, tipo, corpo, m.id, mediaUrl, dataEnvio]
+          );
+        }
       }
 
       if (!m.fromMe && (m._data?.pushName || m.pushName)) {
@@ -640,7 +757,7 @@ app.post('/api/conversas/:id/mensagens', authMiddleware, async (req, res) => {
 
       if (response.ok) {
         const data = await response.json();
-        wahaId = data?.id;
+        wahaId = data?.id || (data?.key ? `${data.key.fromMe ? 'true' : 'false'}_${data.key.remoteJid}_${data.key.id}` : null) || data?.key?.id || null;
       } else {
         console.warn('[WAHA Warning]: Resposta não-200 do WAHA ao enviar mensagem');
       }
@@ -703,6 +820,7 @@ app.post('/api/conversas/:id/anexo', authMiddleware, async (req, res) => {
     }
 
     let wahaId = null;
+    let responseData = null;
     try {
       const response = await fetch(`${WAHA_URL}/api/sendFile`, {
         method: 'POST',
@@ -723,8 +841,8 @@ app.post('/api/conversas/:id/anexo', authMiddleware, async (req, res) => {
       });
 
       if (response.ok) {
-        const data = await response.json();
-        wahaId = data?.id;
+        responseData = await response.json();
+        wahaId = responseData?.id || (responseData?.key ? `${responseData.key.fromMe ? 'true' : 'false'}_${responseData.key.remoteJid}_${responseData.key.id}` : null) || responseData?.key?.id || null;
       } else {
         const errText = await response.text();
         console.warn('[WAHA sendFile Warning]:', errText);
@@ -737,11 +855,25 @@ app.post('/api/conversas/:id/anexo', authMiddleware, async (req, res) => {
     const tipo = isImage ? 'imagem' : 'documento';
     const textoMsg = caption ? `${caption} (${filename})` : `[Arquivo: ${filename}]`;
 
+    // Salva cópia local permanente para renderização instantânea sem expirar
+    let localMediaUrl = null;
+    try {
+      const uploadDir = path.join(__dirname, 'public', 'uploads', 'anexos');
+      if (!fs.existsSync(uploadDir)) fs.mkdirSync(uploadDir, { recursive: true });
+      const safeFilename = `${id}_${Date.now()}_${filename.replace(/[^a-zA-Z0-9._-]/g, '_')}`;
+      const filePath = path.join(uploadDir, safeFilename);
+      fs.writeFileSync(filePath, Buffer.from(fileBase64, 'base64'));
+      localMediaUrl = `/vitacare/uploads/anexos/${safeFilename}`;
+    } catch (saveErr) {
+      console.warn('[Local Attachment Save Warning]:', saveErr.message);
+      localMediaUrl = (wahaId && responseData?.key?.id) ? `/vitacare/api/arquivos/${sessao_waha}/${responseData.key.id}${path.extname(filename) || ''}` : null;
+    }
+
     const msgResult = await pool.query(
-      `INSERT INTO mensagens (conversa_id, direcao, operador_id, tipo, conteudo, waha_message_id, lida)
-       VALUES ($1, 'outbound', $2, $3, $4, $5, TRUE)
+      `INSERT INTO mensagens (conversa_id, direcao, operador_id, tipo, conteudo, waha_message_id, midia_url, lida)
+       VALUES ($1, 'outbound', $2, $3, $4, $5, $6, TRUE)
        RETURNING *`,
-      [id, req.user.id, tipo, textoMsg, wahaId]
+      [id, req.user.id, tipo, textoMsg, wahaId, localMediaUrl]
     );
 
     await pool.query(
@@ -788,6 +920,7 @@ app.post('/api/conversas/:id/audio', authMiddleware, async (req, res) => {
     }
 
     let wahaId = null;
+    let responseData = null;
     try {
       const response = await fetch(`${WAHA_URL}/api/sendVoice`, {
         method: 'POST',
@@ -806,8 +939,8 @@ app.post('/api/conversas/:id/audio', authMiddleware, async (req, res) => {
       });
 
       if (response.ok) {
-        const data = await response.json();
-        wahaId = data?.id;
+        responseData = await response.json();
+        wahaId = responseData?.id || (responseData?.key ? `${responseData.key.fromMe ? 'true' : 'false'}_${responseData.key.remoteJid}_${responseData.key.id}` : null) || responseData?.key?.id || null;
       } else {
         const errText = await response.text();
         console.warn('[WAHA sendVoice Warning]:', errText);
@@ -816,19 +949,33 @@ app.post('/api/conversas/:id/audio', authMiddleware, async (req, res) => {
       console.error('[WAHA sendVoice Error]:', wErr.message);
     }
 
+    // Salva cópia local permanente do áudio para playback imediato e sem expiração
+    let localAudioUrl = null;
+    try {
+      const uploadDir = path.join(__dirname, 'public', 'uploads', 'audios');
+      if (!fs.existsSync(uploadDir)) fs.mkdirSync(uploadDir, { recursive: true });
+      const safeFilename = `${id}_${Date.now()}.ogg`;
+      const filePath = path.join(uploadDir, safeFilename);
+      fs.writeFileSync(filePath, Buffer.from(audioBase64, 'base64'));
+      localAudioUrl = `/vitacare/uploads/audios/${safeFilename}`;
+    } catch (saveErr) {
+      console.warn('[Local Audio Save Warning]:', saveErr.message);
+      localAudioUrl = (wahaId && responseData?.key?.id) ? `/vitacare/api/arquivos/${sessao_waha}/${responseData.key.id}.oga` : null;
+    }
+
     const msgResult = await pool.query(
-      `INSERT INTO mensagens (conversa_id, direcao, operador_id, tipo, conteudo, waha_message_id, lida)
-       VALUES ($1, 'outbound', $2, 'audio', '[Mensagem de Voz]', $3, TRUE)
+      `INSERT INTO mensagens (conversa_id, direcao, operador_id, tipo, conteudo, waha_message_id, midia_url, lida)
+       VALUES ($1, 'outbound', $2, 'audio', '[Mensagem de Voz]', $3, $4, TRUE)
        RETURNING *`,
-      [id, req.user.id, wahaId]
+      [id, req.user.id, wahaId, localAudioUrl]
     );
 
     await pool.query(
       `UPDATE conversas_whatsapp 
        SET ultima_mensagem_preview = '[Mensagem de Voz]', ultima_mensagem_at = CURRENT_TIMESTAMP,
            status_atendimento = CASE WHEN status_atendimento = 'triagem' THEN 'em_atendimento' ELSE status_atendimento END,
-           atendente_id = COALESCE(atendente_id, $2)
-       WHERE id = $3`,
+           atendente_id = COALESCE(atendente_id, $1)
+       WHERE id = $2`,
       [req.user.id, id]
     );
 
