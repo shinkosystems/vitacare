@@ -26,6 +26,28 @@ const WAHA_API_KEY = process.env.WAHA_API_KEY || 'vitacare_api_key_soberana_7687
 const AUTO_RESPOSTA_ATIVA = process.env.AUTO_RESPOSTA_ATIVA === 'true';
 
 // ------------------------------------------------------------------------------
+// FUNÇÕES UTILITÁRIAS DE MÍDIA & IDENTIFICADORES WAHA
+// ------------------------------------------------------------------------------
+function extrairChaveWaha(rawId) {
+  if (!rawId) return null;
+  const parts = String(rawId).split('_');
+  return parts[parts.length - 1];
+}
+
+function detectarMimeTypeAudio(buffer) {
+  if (!buffer || buffer.length < 12) return 'audio/mp4';
+  // ISO Base Media (MP4/M4A/AAC do Safari/iOS): 'ftyp' at offset 4
+  if (buffer.toString('utf8', 4, 8) === 'ftyp') return 'audio/mp4';
+  // WebM / Matroska: 1A 45 DF A3 (Chrome / Firefox)
+  if (buffer[0] === 0x1A && buffer[1] === 0x45 && buffer[2] === 0xDF && buffer[3] === 0xA3) return 'audio/webm';
+  // Ogg / Opus: OggS (4F 67 67 53)
+  if (buffer[0] === 0x4F && buffer[1] === 0x67 && buffer[2] === 0x67 && buffer[3] === 0x53) return 'audio/ogg';
+  // MP3: ID3 or sync word FF FB / FF F3
+  if (buffer.toString('utf8', 0, 3) === 'ID3' || (buffer[0] === 0xFF && (buffer[1] & 0xE0) === 0xE0)) return 'audio/mpeg';
+  return 'audio/mp4';
+}
+
+// ------------------------------------------------------------------------------
 // POOL DE CONEXÃO POSTGRESQL (Soberano & Isolado)
 // ------------------------------------------------------------------------------
 const pool = new Pool({
@@ -316,21 +338,28 @@ app.post('/webhook/waha', async (req, res) => {
 
       if (!chatId || chatId === 'status@broadcast') return;
 
-      const wahaMsgId = payload.id 
+      const rawWahaMsgId = payload.id 
         || (payload._data?.key ? `${payload._data.key.fromMe ? 'true' : 'false'}_${payload._data.key.remoteJid}_${payload._data.key.id}` : null) 
         || payload._data?.key?.id 
         || null;
+      const chaveWaha = extrairChaveWaha(rawWahaMsgId);
 
       const mediaUrl = payload.media?.url 
         ? payload.media.url.replace(/^https?:\/\/[^\/]+\/api\/files\//, '/vitacare/api/arquivos/') 
         : null;
 
-      // Evita duplicidade se a mensagem já foi salva previamente
-      if (wahaMsgId) {
-        const existing = await pool.query('SELECT id FROM mensagens WHERE waha_message_id = $1', [wahaMsgId]);
+      // Evita duplicidade se a mensagem já foi salva previamente (por ID completo ou por chave pura)
+      if (rawWahaMsgId || chaveWaha) {
+        const existing = await pool.query(
+          `SELECT id, midia_url FROM mensagens 
+           WHERE waha_message_id = $1 
+              OR ($2::text IS NOT NULL AND (waha_message_id = $2 OR waha_message_id LIKE '%' || $2))
+           LIMIT 1`,
+          [rawWahaMsgId, chaveWaha]
+        );
         if (existing.rows.length > 0) {
-          if (mediaUrl) {
-            await pool.query('UPDATE mensagens SET midia_url = $1 WHERE id = $2 AND midia_url IS NULL', [mediaUrl, existing.rows[0].id]);
+          if (mediaUrl && !existing.rows[0].midia_url) {
+            await pool.query('UPDATE mensagens SET midia_url = $1 WHERE id = $2', [mediaUrl, existing.rows[0].id]);
           }
           return;
         }
@@ -418,16 +447,20 @@ app.post('/webhook/waha', async (req, res) => {
           `SELECT id FROM mensagens 
            WHERE conversa_id = $1 
              AND direcao = 'outbound' 
-             AND (waha_message_id IS NULL OR waha_message_id = $2)
-             AND created_at >= NOW() - INTERVAL '45 seconds'
+             AND (
+               waha_message_id IS NULL 
+               OR waha_message_id = $2 
+               OR ($3::text IS NOT NULL AND waha_message_id LIKE '%' || $3)
+               OR (created_at >= NOW() - INTERVAL '45 seconds' AND tipo = $4)
+             )
            ORDER BY created_at DESC LIMIT 1`,
-          [conversaId, wahaMsgId]
+          [conversaId, rawWahaMsgId, chaveWaha, tipoMsg]
         );
 
         if (recentOut.rows.length > 0) {
           await pool.query(
-            'UPDATE mensagens SET waha_message_id = $1, midia_url = COALESCE($2, midia_url) WHERE id = $3',
-            [wahaMsgId, mediaUrl, recentOut.rows[0].id]
+            'UPDATE mensagens SET waha_message_id = COALESCE($1, waha_message_id), midia_url = COALESCE(midia_url, $2) WHERE id = $3',
+            [rawWahaMsgId, mediaUrl, recentOut.rows[0].id]
           );
           return;
         }
@@ -436,7 +469,7 @@ app.post('/webhook/waha', async (req, res) => {
       await pool.query(
         `INSERT INTO mensagens (conversa_id, direcao, tipo, conteudo, waha_message_id, midia_url, lida)
          VALUES ($1, $2, $3, $4, $5, $6, $7)`,
-        [conversaId, direcao, tipoMsg, corpoMensagem, wahaMsgId, mediaUrl, isFromMe]
+        [conversaId, direcao, tipoMsg, corpoMensagem, rawWahaMsgId, mediaUrl, isFromMe]
       );
 
       console.log(`[WAHA ${direcao.toUpperCase()}]: Mensagem ${chatId} na sessão ${session}: "${corpoMensagem.substring(0, 40)}"`);
@@ -919,6 +952,9 @@ app.post('/api/conversas/:id/audio', authMiddleware, async (req, res) => {
       return res.status(403).json({ error: 'Acesso negado para responder nesta fila' });
     }
 
+    const audioBuffer = Buffer.from(audioBase64, 'base64');
+    const mimeReal = detectarMimeTypeAudio(audioBuffer);
+
     let wahaId = null;
     let responseData = null;
     try {
@@ -933,8 +969,9 @@ app.post('/api/conversas/:id/audio', authMiddleware, async (req, res) => {
           chatId: chat_id,
           file: {
             data: audioBase64,
-            mimetype: mimetype || 'audio/ogg; codecs=opus',
+            mimetype: mimeReal,
           },
+          convert: true, // Aciona o pipeline ffmpeg nativo do WAHA para converter qualquer áudio em Opus 48kHz mono
         }),
       });
 
@@ -954,9 +991,10 @@ app.post('/api/conversas/:id/audio', authMiddleware, async (req, res) => {
     try {
       const uploadDir = path.join(__dirname, 'public', 'uploads', 'audios');
       if (!fs.existsSync(uploadDir)) fs.mkdirSync(uploadDir, { recursive: true });
-      const safeFilename = `${id}_${Date.now()}.ogg`;
+      const ext = mimeReal === 'audio/webm' ? '.webm' : (mimeReal === 'audio/ogg' ? '.ogg' : '.mp4');
+      const safeFilename = `${id}_${Date.now()}${ext}`;
       const filePath = path.join(uploadDir, safeFilename);
-      fs.writeFileSync(filePath, Buffer.from(audioBase64, 'base64'));
+      fs.writeFileSync(filePath, audioBuffer);
       localAudioUrl = `/vitacare/uploads/audios/${safeFilename}`;
     } catch (saveErr) {
       console.warn('[Local Audio Save Warning]:', saveErr.message);

@@ -108,6 +108,21 @@ document.addEventListener('DOMContentLoaded', () => {
   if (formDemanda) {
     formDemanda.addEventListener('submit', tratarSubmitDemanda);
   }
+
+  // Monitoramento de Scroll do Chat (Evita puxar a tela se o operador rolou manualmente para cima)
+  const msgContainer = document.getElementById('mensagens-container');
+  if (msgContainer) {
+    msgContainer.addEventListener('scroll', () => {
+      const tempoAposAbertura = Date.now() - chatCarregandoTimestamp;
+      if (tempoAposAbertura < 1500) {
+        usuarioRolarManual = false;
+        return;
+      }
+      const distanciaDoFim = msgContainer.scrollHeight - msgContainer.scrollTop - msgContainer.clientHeight;
+      // Usuário só é considerado em leitura de histórico anterior se subiu mais de 250px
+      usuarioRolarManual = distanciaDoFim > 250;
+    }, { passive: true });
+  }
 });
 
 // ------------------------------------------------------------------------------
@@ -638,6 +653,9 @@ async function selecionarConversa(id) {
 
   // Polling de mensagens da conversa ativa
   if (mensagensPolling) clearInterval(mensagensPolling);
+  ultimoHashMensagens = '';
+  usuarioRolarManual = false;
+  chatCarregandoTimestamp = Date.now();
   await carregarMensagens(id, true);
   mensagensPolling = setInterval(() => carregarMensagens(id, false), 2500);
 
@@ -702,6 +720,31 @@ let audioChunks = [];
 let recordingStartTime = null;
 let recordingTimer = null;
 
+let ultimoHashMensagens = '';
+let usuarioRolarManual = false;
+let chatCarregandoTimestamp = 0;
+
+function rolarChatParaFinal(suave = false) {
+  const container = document.getElementById('mensagens-container');
+  if (!container) return;
+  if (suave) {
+    container.scrollTo({ top: container.scrollHeight + 1000, behavior: 'smooth' });
+  } else {
+    container.scrollTop = container.scrollHeight + 1000;
+  }
+}
+
+function rolarChatSeProximoDoFim() {
+  const container = document.getElementById('mensagens-container');
+  if (!container) return;
+  const tempoAposAbertura = Date.now() - chatCarregandoTimestamp;
+  const distanciaDoFim = container.scrollHeight - container.scrollTop - container.clientHeight;
+  // Se estiver nos primeiros 2.5s após abrir a conversa OU o usuário estiver próximo ao fim (< 250px), ancora ao final
+  if (tempoAposAbertura < 2500 || distanciaDoFim < 250 || !usuarioRolarManual) {
+    container.scrollTop = container.scrollHeight + 1000;
+  }
+}
+
 function renderizarCardAudio(m, isOut) {
   const audioId = `audio-${m.id || Math.random().toString(36).substring(7)}`;
   const bgButton = isOut ? 'bg-white/20 hover:bg-white/30 text-white' : 'bg-blue-50 hover:bg-blue-100 text-[#0071e3]';
@@ -743,7 +786,7 @@ function renderizarCardMidia(m, isOut) {
       : '';
     return `
       <div class="my-1 rounded-xl overflow-hidden max-w-xs cursor-pointer group/img relative" onclick="window.open('${m.midia_url}', '_blank')">
-        <img src="${m.midia_url}" alt="Imagem do WhatsApp" class="max-h-64 w-full object-cover rounded-xl transition duration-200 group-hover/img:scale-[1.01] shadow-2xs border ${isOut ? 'border-white/20' : 'border-[#e5e5ea]'}" loading="lazy" />
+        <img src="${m.midia_url}" alt="Imagem do WhatsApp" onload="rolarChatSeProximoDoFim()" class="max-h-64 w-full object-contain bg-slate-900/5 rounded-xl transition duration-200 group-hover/img:scale-[1.01] shadow-2xs border ${isOut ? 'border-white/20' : 'border-[#e5e5ea]'}" style="min-height: 120px;" />
         ${legendaLimpa ? `
           <div class="mt-1.5 text-xs ${isOut ? 'text-white' : 'text-[#1d1d1f]'} leading-snug px-0.5">${escapeHTML(legendaLimpa)}</div>
         ` : ''}
@@ -777,9 +820,8 @@ function renderizarMensagens(mensagens, forcarScrollBottom = false) {
   const container = document.getElementById('mensagens-container');
   if (!container) return;
 
-  const isAtBottom = forcarScrollBottom || (container.scrollHeight - container.scrollTop <= container.clientHeight + 140);
-
   if (!mensagens || mensagens.length === 0) {
+    ultimoHashMensagens = 'vazio';
     container.innerHTML = `
       <div class="h-full flex flex-col items-center justify-center p-8 text-center">
         <div class="w-12 h-12 rounded-2xl bg-white border border-[#e5e5ea] flex items-center justify-center text-[#86868b] mb-3 shadow-2xs">
@@ -794,6 +836,14 @@ function renderizarMensagens(mensagens, forcarScrollBottom = false) {
     if (window.feather) feather.replace();
     return;
   }
+
+  // Diffing inteligente: se as mensagens forem as mesmas e não for forçado o scroll, NÃO destrói o DOM!
+  // Isso impede solavancos, re-carregamentos de imagens e preserva o scroll do usuário.
+  const novoHash = mensagens.map(m => `${m.id}_${m.midia_url || ''}_${m.conteudo || ''}`).join('|');
+  if (!forcarScrollBottom && novoHash === ultimoHashMensagens) {
+    return; // Conteúdo inalterado: zero mutação do DOM!
+  }
+  ultimoHashMensagens = novoHash;
 
   let html = '';
   let lastDateKey = null;
@@ -861,11 +911,20 @@ function renderizarMensagens(mensagens, forcarScrollBottom = false) {
     }
   });
 
+  // Espaçador final para nunca esconder a última mensagem atrás da barra de envio
+  html += '<div id="chat-anchor" class="h-10 shrink-0 pointer-events-none"></div>';
+
   container.innerHTML = html;
   if (window.feather) feather.replace();
 
-  if (isAtBottom) {
-    container.scrollTop = container.scrollHeight;
+  if (forcarScrollBottom || !usuarioRolarManual) {
+    rolarChatParaFinal(false);
+    requestAnimationFrame(() => rolarChatParaFinal(false));
+    setTimeout(() => rolarChatParaFinal(false), 50);
+    setTimeout(() => rolarChatParaFinal(false), 150);
+    setTimeout(() => rolarChatParaFinal(false), 350);
+    setTimeout(() => rolarChatParaFinal(false), 650);
+    setTimeout(() => rolarChatParaFinal(false), 1000);
   }
 }
 
@@ -998,11 +1057,32 @@ function formatarBytes(bytes) {
 // ------------------------------------------------------------------------------
 // GRAVAÇÃO DE ÁUDIO VIA NAVEGADOR (MediaRecorder)
 // ------------------------------------------------------------------------------
+let gravacaoMimeType = '';
+
 async function iniciarGravacaoAudio() {
   try {
     const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
     audioChunks = [];
-    mediaRecorder = new MediaRecorder(stream);
+
+    // Suporte Cross-Browser nativo (Safari no Mac usa audio/mp4, Chrome/Firefox usa webm/ogg)
+    gravacaoMimeType = '';
+    if (typeof MediaRecorder.isTypeSupported === 'function') {
+      if (MediaRecorder.isTypeSupported('audio/webm;codecs=opus')) {
+        gravacaoMimeType = 'audio/webm;codecs=opus';
+      } else if (MediaRecorder.isTypeSupported('audio/mp4')) {
+        gravacaoMimeType = 'audio/mp4';
+      } else if (MediaRecorder.isTypeSupported('audio/ogg;codecs=opus')) {
+        gravacaoMimeType = 'audio/ogg;codecs=opus';
+      }
+    }
+
+    mediaRecorder = gravacaoMimeType 
+      ? new MediaRecorder(stream, { mimeType: gravacaoMimeType }) 
+      : new MediaRecorder(stream);
+
+    if (mediaRecorder.mimeType) {
+      gravacaoMimeType = mediaRecorder.mimeType;
+    }
 
     mediaRecorder.ondataavailable = e => {
       if (e.data && e.data.size > 0) audioChunks.push(e.data);
@@ -1066,7 +1146,8 @@ async function finalizarEEnviarAudio() {
   }
 
   mediaRecorder.onstop = async () => {
-    const audioBlob = new Blob(audioChunks, { type: 'audio/ogg; codecs=opus' });
+    const finalMime = mediaRecorder.mimeType || gravacaoMimeType || 'audio/mp4';
+    const audioBlob = new Blob(audioChunks, { type: finalMime });
     pararStreamMicrofone();
 
     const reader = new FileReader();
@@ -1081,7 +1162,7 @@ async function finalizarEEnviarAudio() {
           },
           body: JSON.stringify({
             audioBase64: base64Data,
-            mimetype: 'audio/ogg; codecs=opus'
+            mimetype: finalMime
           }),
         });
 
