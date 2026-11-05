@@ -767,7 +767,7 @@ function renderizarCardAudio(m, isOut) {
           <span>Mensagem de voz</span>
         </div>
       </div>
-      ${m.midia_url ? `<audio id="${audioId}" src="${m.midia_url}" ontimeupdate="atualizarAudioProgresso('${audioId}')" onended="finalizarAudioPlay('${audioId}')" onloadedmetadata="carregarAudioDuracao('${audioId}')" preload="metadata" class="hidden"></audio>` : ''}
+      ${m.midia_url ? `<audio id="${audioId}" src="${m.midia_url}" ontimeupdate="atualizarAudioProgresso('${audioId}')" onended="finalizarAudioPlay('${audioId}')" onloadedmetadata="carregarAudioDuracao('${audioId}')" onerror="console.warn('Erro no elemento de áudio:', this.src, this.error)" preload="auto" class="hidden"></audio>` : ''}
     </div>
   `;
 }
@@ -869,16 +869,10 @@ function renderizarMensagens(mensagens, forcarScrollBottom = false) {
     const isMidia = m.tipo === 'documento' || m.tipo === 'imagem' || m.tipo === 'audio' || (m.conteudo && (m.conteudo.includes('[Mídia / Anexo]') || m.conteudo.includes('[Arquivo:') || m.conteudo.includes('[Mensagem de Voz]')));
 
     if (isOut) {
-      // Bolha Enviada (Operador VitaCare ou Dispositivo WhatsApp)
+      // Bolha Enviada (Atendimento VitaCare — Design WhatsApp Puro sem poluição de nomes)
       html += `
         <div class="flex justify-end mb-2 group">
           <div class="max-w-[85%] sm:max-w-[70%] bg-[#0071e3] text-white rounded-2xl rounded-tr-xs px-3.5 py-2.5 shadow-sm shadow-blue-500/10">
-            ${m.operador_nome ? `
-              <div class="text-[10px] font-semibold text-white/80 mb-0.5 flex items-center gap-1">
-                <span>👤 ${escapeHTML(m.operador_nome)}</span>
-              </div>
-            ` : ''}
-            
             ${isMidia ? renderizarCardMidia(m, true) : `
               <div class="text-[13px] leading-relaxed whitespace-pre-wrap select-text text-white break-words">${escapeHTML(m.conteudo)}</div>
             `}
@@ -943,8 +937,26 @@ function toggleAudioPlay(audioId, btnEl) {
         if (otherBtn) otherBtn.innerHTML = '<i data-feather="play" class="w-4 h-4 ml-0.5"></i>';
       }
     });
-    audio.play();
-    btnEl.innerHTML = '<i data-feather="pause" class="w-4 h-4"></i>';
+    const playPromise = audio.play();
+    if (playPromise !== undefined) {
+      playPromise.then(() => {
+        btnEl.innerHTML = '<i data-feather="pause" class="w-4 h-4"></i>';
+        if (window.feather) feather.replace();
+      }).catch(err => {
+        console.warn('Tentando reload do áudio:', err.message);
+        audio.load();
+        audio.play().then(() => {
+          btnEl.innerHTML = '<i data-feather="pause" class="w-4 h-4"></i>';
+          if (window.feather) feather.replace();
+        }).catch(errFinal => {
+          console.error('Falha ao reproduzir áudio:', errFinal);
+          btnEl.innerHTML = '<i data-feather="play" class="w-4 h-4 ml-0.5"></i>';
+          if (window.feather) feather.replace();
+        });
+      });
+    } else {
+      btnEl.innerHTML = '<i data-feather="pause" class="w-4 h-4"></i>';
+    }
   } else {
     audio.pause();
     btnEl.innerHTML = '<i data-feather="play" class="w-4 h-4 ml-0.5"></i>';

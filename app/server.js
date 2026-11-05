@@ -143,8 +143,20 @@ app.get('/api/arquivos/:session/:filename', async (req, res) => {
       return res.status(wahaRes.status).send('Arquivo não encontrado no WAHA');
     }
 
-    const contentType = wahaRes.headers.get('content-type') || 'application/octet-stream';
+    const ext = path.extname(filename).toLowerCase();
+    let contentType = wahaRes.headers.get('content-type') || 'application/octet-stream';
+    if (ext === '.oga' || ext === '.ogg') {
+      contentType = 'audio/ogg; codecs=opus';
+    } else if (ext === '.mp3') {
+      contentType = 'audio/mpeg';
+    } else if (ext === '.mp4' || ext === '.m4a') {
+      contentType = 'audio/mp4';
+    } else if (ext === '.webm') {
+      contentType = 'audio/webm; codecs=opus';
+    }
+
     res.setHeader('Content-Type', contentType);
+    res.setHeader('Accept-Ranges', 'bytes');
     res.setHeader('Cache-Control', 'public, max-age=86400');
     const buffer = await wahaRes.arrayBuffer();
     return res.send(Buffer.from(buffer));
@@ -152,6 +164,24 @@ app.get('/api/arquivos/:session/:filename', async (req, res) => {
     console.error('[Media Proxy Error]:', err.message);
     return res.status(500).send('Erro ao carregar arquivo de mídia');
   }
+});
+
+// Servir Áudios Locais com Headers Estritos de Áudio e Suporte a Ranges para Safari/iOS
+app.get(['/vitacare/uploads/audios/:filename', '/uploads/audios/:filename'], (req, res) => {
+  const filePath = path.join(__dirname, 'public', 'uploads', 'audios', req.params.filename);
+  if (!fs.existsSync(filePath)) {
+    return res.status(404).send('Áudio não encontrado');
+  }
+  const ext = path.extname(req.params.filename).toLowerCase();
+  let contentType = 'audio/ogg; codecs=opus';
+  if (ext === '.mp4' || ext === '.m4a') contentType = 'audio/mp4';
+  if (ext === '.mp3') contentType = 'audio/mpeg';
+  if (ext === '.webm') contentType = 'audio/webm; codecs=opus';
+  if (ext === '.ogg' || ext === '.oga') contentType = 'audio/ogg; codecs=opus';
+
+  res.setHeader('Content-Type', contentType);
+  res.setHeader('Accept-Ranges', 'bytes');
+  return res.sendFile(filePath);
 });
 
 // ------------------------------------------------------------------------------
@@ -986,19 +1016,41 @@ app.post('/api/conversas/:id/audio', authMiddleware, async (req, res) => {
       console.error('[WAHA sendVoice Error]:', wErr.message);
     }
 
-    // Salva cópia local permanente do áudio para playback imediato e sem expiração
+    // Prioriza o áudio oficial convertido pelo WAHA (.oga / Opus 48kHz)
+    let keyId = responseData?.key?.id || null;
     let localAudioUrl = null;
-    try {
-      const uploadDir = path.join(__dirname, 'public', 'uploads', 'audios');
-      if (!fs.existsSync(uploadDir)) fs.mkdirSync(uploadDir, { recursive: true });
-      const ext = mimeReal === 'audio/webm' ? '.webm' : (mimeReal === 'audio/ogg' ? '.ogg' : '.mp4');
-      const safeFilename = `${id}_${Date.now()}${ext}`;
-      const filePath = path.join(uploadDir, safeFilename);
-      fs.writeFileSync(filePath, audioBuffer);
-      localAudioUrl = `/vitacare/uploads/audios/${safeFilename}`;
-    } catch (saveErr) {
-      console.warn('[Local Audio Save Warning]:', saveErr.message);
-      localAudioUrl = (wahaId && responseData?.key?.id) ? `/vitacare/api/arquivos/${sessao_waha}/${responseData.key.id}.oga` : null;
+
+    if (keyId) {
+      localAudioUrl = `/vitacare/api/arquivos/${sessao_waha}/${keyId}.oga`;
+      // Salva também cópia local de contingência em disco
+      try {
+        const uploadDir = path.join(__dirname, 'public', 'uploads', 'audios');
+        if (!fs.existsSync(uploadDir)) fs.mkdirSync(uploadDir, { recursive: true });
+        const safeFilename = `${id}_${Date.now()}.oga`;
+        setTimeout(async () => {
+          try {
+            const dlRes = await fetch(`${WAHA_URL}/api/files/${sessao_waha}/${keyId}.oga`, {
+              headers: { 'X-Api-Key': WAHA_API_KEY },
+            });
+            if (dlRes.ok) {
+              const buf = await dlRes.arrayBuffer();
+              fs.writeFileSync(path.join(uploadDir, safeFilename), Buffer.from(buf));
+            }
+          } catch (e) {}
+        }, 500);
+      } catch (saveErr) {}
+    } else {
+      try {
+        const uploadDir = path.join(__dirname, 'public', 'uploads', 'audios');
+        if (!fs.existsSync(uploadDir)) fs.mkdirSync(uploadDir, { recursive: true });
+        const ext = mimeReal === 'audio/webm' ? '.webm' : (mimeReal === 'audio/ogg' ? '.ogg' : '.mp4');
+        const safeFilename = `${id}_${Date.now()}${ext}`;
+        const filePath = path.join(uploadDir, safeFilename);
+        fs.writeFileSync(filePath, audioBuffer);
+        localAudioUrl = `/vitacare/uploads/audios/${safeFilename}`;
+      } catch (saveErr) {
+        console.warn('[Local Audio Save Warning]:', saveErr.message);
+      }
     }
 
     const msgResult = await pool.query(
