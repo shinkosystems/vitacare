@@ -4377,12 +4377,20 @@ async function carregarGradeAgendaAdmin() {
           </div>
         </td>
         <td class="px-4 py-3">
-          <div class="flex items-center gap-1.5">
-            <input type="time" id="agenda-t-ini-${d.dia_semana}" value="${d.hora_inicio_tarde ? d.hora_inicio_tarde.substring(0, 5) : '13:30'}"
-              class="px-2 py-1 rounded-lg border border-[#e5e5ea] bg-white text-xs font-mono">
-            <span class="text-[#86868b] text-xs">às</span>
-            <input type="time" id="agenda-t-fim-${d.dia_semana}" value="${d.hora_fim_tarde ? d.hora_fim_tarde.substring(0, 5) : '16:30'}"
-              class="px-2 py-1 rounded-lg border border-[#e5e5ea] bg-white text-xs font-mono">
+          <div class="flex items-center gap-2">
+            <label class="inline-flex items-center gap-1.5 cursor-pointer select-none">
+              <input type="checkbox" id="agenda-t-ativo-${d.dia_semana}" ${d.atende_tarde ? 'checked' : ''}
+                onchange="toggleTurnoTardeAdmin(${d.dia_semana})"
+                class="w-4 h-4 rounded text-amber-600 focus:ring-0 cursor-pointer">
+              <span class="text-[11px] font-semibold text-[#1d1d1f]">Ativar</span>
+            </label>
+            <div id="agenda-t-inputs-${d.dia_semana}" class="flex items-center gap-1.5 transition-all ${d.atende_tarde ? '' : 'opacity-30 pointer-events-none'}">
+              <input type="time" id="agenda-t-ini-${d.dia_semana}" value="${d.hora_inicio_tarde ? d.hora_inicio_tarde.substring(0, 5) : '13:30'}"
+                class="px-2 py-1 rounded-lg border border-[#e5e5ea] bg-white text-xs font-mono">
+              <span class="text-[#86868b] text-xs">às</span>
+              <input type="time" id="agenda-t-fim-${d.dia_semana}" value="${d.hora_fim_tarde ? d.hora_fim_tarde.substring(0, 5) : '16:30'}"
+                class="px-2 py-1 rounded-lg border border-[#e5e5ea] bg-white text-xs font-mono">
+            </div>
           </div>
         </td>
         <td class="px-4 py-3 text-center">
@@ -4398,6 +4406,17 @@ async function carregarGradeAgendaAdmin() {
   }
 }
 
+function toggleTurnoTardeAdmin(diaSemana) {
+  const chk = document.getElementById(`agenda-t-ativo-${diaSemana}`);
+  const inputs = document.getElementById(`agenda-t-inputs-${diaSemana}`);
+  if (!chk || !inputs) return;
+  if (chk.checked) {
+    inputs.classList.remove('opacity-30', 'pointer-events-none');
+  } else {
+    inputs.classList.add('opacity-30', 'pointer-events-none');
+  }
+}
+
 async function salvarGradeAgendaAdmin() {
   const btn = document.getElementById('btn-salvar-grade-agenda');
   if (btn) btn.disabled = true;
@@ -4406,8 +4425,10 @@ async function salvarGradeAgendaAdmin() {
     const payload = gradeAgendaCache.map(d => ({
       dia_semana: d.dia_semana,
       ativo: document.getElementById(`agenda-ativo-${d.dia_semana}`)?.checked || false,
+      atende_manha: true,
       hora_inicio_manha: document.getElementById(`agenda-m-ini-${d.dia_semana}`)?.value || null,
       hora_fim_manha: document.getElementById(`agenda-m-fim-${d.dia_semana}`)?.value || null,
+      atende_tarde: document.getElementById(`agenda-t-ativo-${d.dia_semana}`)?.checked || false,
       hora_inicio_tarde: document.getElementById(`agenda-t-ini-${d.dia_semana}`)?.value || null,
       hora_fim_tarde: document.getElementById(`agenda-t-fim-${d.dia_semana}`)?.value || null,
       capacidade_por_bloco: parseInt(document.getElementById(`agenda-cap-${d.dia_semana}`)?.value || 3, 10)

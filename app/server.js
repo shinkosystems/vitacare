@@ -3256,13 +3256,22 @@ app.put('/api/agenda/config', authMiddleware, async (req, res) => {
     for (const d of dias) {
       await pool.query(
         `UPDATE agenda_disponibilidade_config 
-         SET ativo = $1, hora_inicio_manha = $2, hora_fim_manha = $3, 
-             hora_inicio_tarde = $4, hora_fim_tarde = $5, capacidade_por_bloco = $6, updated_at = CURRENT_TIMESTAMP
-         WHERE dia_semana = $7`,
+         SET ativo = $1, 
+             atende_manha = $2,
+             hora_inicio_manha = $3, 
+             hora_fim_manha = $4, 
+             atende_tarde = $5,
+             hora_inicio_tarde = $6, 
+             hora_fim_tarde = $7, 
+             capacidade_por_bloco = $8, 
+             updated_at = CURRENT_TIMESTAMP
+         WHERE dia_semana = $9`,
         [
           d.ativo,
+          d.atende_manha !== false,
           d.hora_inicio_manha || null,
           d.hora_fim_manha || null,
+          d.atende_tarde === true,
           d.hora_inicio_tarde || null,
           d.hora_fim_tarde || null,
           parseInt(d.capacidade_por_bloco, 10) || 3,
@@ -3369,9 +3378,9 @@ app.get('/api/portal/agenda/slots', async (req, res) => {
     const capPorBloco = cfg.capacidade_por_bloco || 3;
     const intervalo = cfg.intervalo_minutos || 30;
 
-    // Gera lista bruta de horários
-    const rawManha = gerarSlotsHorarios(cfg.hora_inicio_manha, cfg.hora_fim_manha, intervalo);
-    const rawTarde = gerarSlotsHorarios(cfg.hora_inicio_tarde, cfg.hora_fim_tarde, intervalo);
+    // Gera lista bruta de horários respeitando os turnos ativos (Normalmente apenas manhã)
+    const rawManha = (cfg.atende_manha !== false) ? gerarSlotsHorarios(cfg.hora_inicio_manha, cfg.hora_fim_manha, intervalo) : [];
+    const rawTarde = (cfg.atende_tarde === true) ? gerarSlotsHorarios(cfg.hora_inicio_tarde, cfg.hora_fim_tarde, intervalo) : [];
 
     // Consulta agendamentos já confirmados nesta data
     const ocupRes = await pool.query(
