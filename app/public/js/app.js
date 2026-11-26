@@ -140,13 +140,13 @@ function iniciarApp() {
 function obterAbasPermitidas() {
   if (!usuario) return ['chat'];
   if (usuario.role === 'admin') {
-    return ['chat', 'email', 'kanban', 'clientes', 'inspecoes', 'waha', 'admin'];
+    return ['chat', 'email', 'kanban', 'clientes', 'inspecoes', 'waha', 'admin', 'agenda'];
   }
   const setor = usuario.setor_padrao || 'comercial';
-  if (setor === 'tecnico') {
-    return ['chat', 'email', 'kanban', 'clientes', 'inspecoes'];
+  if (setor === 'tecnico' || setor === 'agendamento') {
+    return ['chat', 'email', 'kanban', 'clientes', 'inspecoes', 'agenda'];
   }
-  // comercial e agendamento
+  // comercial
   return ['chat', 'email', 'kanban', 'clientes'];
 }
 
@@ -187,7 +187,8 @@ function aplicarControleAcesso() {
     clientes: document.getElementById('nav-btn-clientes'),
     inspecoes: document.getElementById('nav-btn-inspecoes'),
     waha: document.getElementById('nav-btn-waha'),
-    admin: document.getElementById('nav-btn-admin')
+    admin: document.getElementById('nav-btn-admin'),
+    agenda: document.getElementById('nav-btn-agenda')
   };
 
   Object.entries(mapaBotoes).forEach(([aba, btn]) => {
@@ -201,7 +202,7 @@ function aplicarControleAcesso() {
 
   const grupoAdmin = document.getElementById('sidebar-group-admin');
   if (grupoAdmin) {
-    if (permitidas.includes('waha') || permitidas.includes('admin')) {
+    if (permitidas.includes('waha') || permitidas.includes('admin') || permitidas.includes('agenda')) {
       grupoAdmin.classList.remove('hidden');
     } else {
       grupoAdmin.classList.add('hidden');
@@ -356,7 +357,8 @@ function trocarAbaPrincipal(aba) {
     kanban: document.getElementById('nav-btn-kanban'),
     clientes: document.getElementById('nav-btn-clientes'),
     inspecoes: document.getElementById('nav-btn-inspecoes'),
-    admin: document.getElementById('nav-btn-admin')
+    admin: document.getElementById('nav-btn-admin'),
+    agenda: document.getElementById('nav-btn-agenda')
   };
 
   const secChat = document.getElementById('chat-section');
@@ -381,7 +383,7 @@ function trocarAbaPrincipal(aba) {
       return;
     }
     if (key === aba) {
-      btn.className = (key === 'admin') ? classeAtivaAdmin : classeAtiva;
+      btn.className = (key === 'admin' || key === 'agenda') ? classeAtivaAdmin : classeAtiva;
     } else {
       btn.className = classeInativa;
     }
@@ -413,6 +415,9 @@ function trocarAbaPrincipal(aba) {
   } else if (aba === 'admin') {
     if (secAdmin) secAdmin.classList.remove('hidden');
     carregarDashboardAdmin();
+  } else if (aba === 'agenda') {
+    if (secAdmin) secAdmin.classList.remove('hidden');
+    trocarAbaAdmin('agenda');
   }
 
   if (window.feather) feather.replace();
