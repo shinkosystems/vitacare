@@ -1,0 +1,228 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>LLM Council Report — Agendamento de ASO no Portal & Destino dos Pedidos</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;600&display=swap');
+    body { font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif; }
+    code, pre { font-family: 'JetBrains Mono', monospace; }
+  </style>
+</head>
+<body class="bg-[#f5f5f7] text-[#1d1d1f] antialiased min-h-screen py-8 px-4 sm:px-6 md:px-12">
+  <div class="max-w-5xl mx-auto space-y-6">
+
+    <!-- Top Badge / Header -->
+    <header class="bg-white/80 backdrop-blur-xl border border-[#e5e5ea] rounded-3xl p-6 sm:p-8 shadow-xs">
+      <div class="flex flex-wrap items-center justify-between gap-4 border-b border-[#f2f2f7] pb-4 mb-5">
+        <div class="flex items-center gap-3">
+          <div class="w-10 h-10 rounded-2xl bg-gradient-to-tr from-[#f89301] to-[#f59e0b] flex items-center justify-center text-white font-extrabold shadow-sm">
+            VC
+          </div>
+          <div>
+            <div class="flex items-center gap-2">
+              <span class="text-[10px] font-bold tracking-wider uppercase px-2.5 py-0.5 rounded-full bg-amber-50 text-amber-900 border border-amber-200">
+                Karpathy LLM Council
+              </span>
+              <span class="text-xs text-[#86868b] font-mono">26/11/2026 • 15:45 BRT</span>
+            </div>
+            <h1 class="text-xl sm:text-2xl font-bold tracking-tight text-[#1d1d1f] mt-1">
+              Agendamento de ASO no Portal & Destino Operacional
+            </h1>
+          </div>
+        </div>
+        <div class="text-right text-xs text-[#86868b]">
+          <span class="font-semibold text-slate-700">VitaCare Ocupacional</span><br>
+          Nuvem Soberana Shinkō
+        </div>
+      </div>
+
+      <!-- A Pergunta Original -->
+      <div class="bg-[#fbfbfd] border border-[#e5e5ea] rounded-2xl p-4 sm:p-5 space-y-1.5">
+        <div class="text-[11px] font-bold uppercase tracking-wider text-amber-800">Dilema Trazido ao Conselho (Pedro Borba):</div>
+        <p class="text-xs sm:text-sm text-[#1d1d1f] italic leading-relaxed">
+          "Simulei um pedido de ASO. No portal da Shinkō aparece, mas no da equipe VitaCare não. Precisamos conectar alguma ferramenta de agendamento. Vejo que há vários repositórios gratuitos no GitHub para isso. Quero que o dono da empresa defina os horários de disponibilidade que serão visualizáveis pelo cliente no portal do cliente e uma vez solicitado, vá para algum lugar. Contudo, ainda não sei para onde."
+        </p>
+      </div>
+    </header>
+
+    <!-- O Veredito do Chairman -->
+    <section class="bg-white border-2 border-amber-400/80 rounded-3xl p-6 sm:p-8 shadow-sm space-y-6">
+      <div class="flex items-center justify-between border-b border-[#f2f2f7] pb-4">
+        <div class="flex items-center gap-2.5">
+          <span class="flex h-3 w-3 relative">
+            <span class="animate-ping absolute inline-flex h-full w-full rounded-full bg-amber-400 opacity-75"></span>
+            <span class="relative inline-flex rounded-full h-3 w-3 bg-amber-500"></span>
+          </span>
+          <h2 class="text-base sm:text-lg font-bold tracking-tight text-[#1d1d1f]">Veredito Executivo do Chairman</h2>
+        </div>
+        <span class="text-[11px] font-bold px-3 py-1 rounded-xl bg-amber-50 text-amber-900 border border-amber-200">
+          Decisão Unânime: Motor Nativo em vez de Repo GitHub
+        </span>
+      </div>
+
+      <div class="grid grid-cols-1 md:grid-cols-2 gap-5">
+        <!-- Onde Concordam -->
+        <div class="p-4 rounded-2xl bg-emerald-50/60 border border-emerald-200/60 space-y-2">
+          <h3 class="text-xs font-bold uppercase tracking-wide text-emerald-900 flex items-center gap-1.5">
+            <span>✅ Onde o Conselho Concorda</span>
+          </h3>
+          <ul class="text-xs text-slate-700 space-y-1.5 list-disc list-inside leading-relaxed">
+            <li><strong>Repositório GitHub condenado:</strong> Ferramentas genéricas tipo Calendly não conhecem jejum, audiometria nem normas de SST. Criam fragmentação e descompasso de banco.</li>
+            <li><strong>Causa do "Sumiço" diagnosticada:</strong> O pedido caiu em <code class="font-mono text-[10px] bg-white px-1 py-0.5 rounded">setor='agendamento'</code>. Operadoras ativas estão travadas pelo RBAC em <code class="font-mono text-[10px] bg-white px-1 py-0.5 rounded">tecnico</code> e diretores em <code class="font-mono text-[10px] bg-white px-1 py-0.5 rounded">gestao</code>.</li>
+            <li><strong>Motor de Capacidade no PostgreSQL:</strong> O dono configura slots (ex: 2 pessoas a cada 30 min por turno) na própria base existente sem dependências extras.</li>
+          </ul>
+        </div>
+
+        <!-- Onde Divergem -->
+        <div class="p-4 rounded-2xl bg-amber-50/60 border border-amber-200/60 space-y-2">
+          <h3 class="text-xs font-bold uppercase tracking-wide text-amber-900 flex items-center gap-1.5">
+            <span>⚡ Onde Houve Tensão</span>
+          </h3>
+          <ul class="text-xs text-slate-700 space-y-1.5 list-disc list-inside leading-relaxed">
+            <li><strong>Horário Exato (09:15) vs. Janela de Turno (Manhã/Tarde):</strong> Em SST, exames complementares atrasam médicos. O Chairman decidiu por <strong>Blocos de 30 minutos com cota de pacientes (2 a 3 por bloco)</strong>.</li>
+            <li><strong>Cal.com já existente na VPS:</strong> Excelente para perícias ou reuniões, mas complexo demais para triagem de fila de ASO. Decisão: motor relacional simples no VitaCare.</li>
+          </ul>
+        </div>
+      </div>
+
+      <!-- O Destino do Pedido (A Tríade) -->
+      <div class="bg-gradient-to-br from-[#f89301]/10 via-[#fbfbfd] to-white border border-amber-200 rounded-2xl p-5 space-y-3">
+        <h3 class="text-sm font-bold text-amber-950 flex items-center gap-2">
+          <span>🎯 Para Onde Vai o Pedido Uma Vez Solicitado? (O Pipeline Real)</span>
+        </h3>
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-1">
+          <div class="bg-white p-3.5 rounded-xl border border-[#e5e5ea] space-y-1 shadow-2xs">
+            <span class="text-[10px] font-bold text-[#f89301] uppercase tracking-wider">1. Recepção da Clínica</span>
+            <h4 class="text-xs font-bold text-[#1d1d1f]">Fila de Atendimento do Dia</h4>
+            <p class="text-[11px] text-[#86868b] leading-tight">Gera registro em <code class="font-mono text-[10px]">agendamentos_aso</code> visível na nova tela de recepção física da VitaCare.</p>
+          </div>
+          <div class="bg-white p-3.5 rounded-xl border border-[#e5e5ea] space-y-1 shadow-2xs">
+            <span class="text-[10px] font-bold text-[#0071e3] uppercase tracking-wider">2. Operação & Gestão</span>
+            <h4 class="text-xs font-bold text-[#1d1d1f]">Card no Kanban + Badge</h4>
+            <p class="text-[11px] text-[#86868b] leading-tight">Card no setor Agendamento com aviso visual no topo do painel para todas as operadoras.</p>
+          </div>
+          <div class="bg-white p-3.5 rounded-xl border border-[#e5e5ea] space-y-1 shadow-2xs">
+            <span class="text-[10px] font-bold text-emerald-700 uppercase tracking-wider">3. Paciente & RH</span>
+            <h4 class="text-xs font-bold text-[#1d1d1f]">Guia + WhatsApp WAHA</h4>
+            <p class="text-[11px] text-[#86868b] leading-tight">Disparo imediato ao trabalhador e RH com data/hora, mapa da clínica e regras de preparo (jejum).</p>
+          </div>
+        </div>
+      </div>
+
+      <!-- A Primeira Ação -->
+      <div class="p-4 rounded-2xl bg-blue-50 border border-blue-200/80 flex items-start gap-3">
+        <div class="w-8 h-8 rounded-xl bg-[#0071e3] text-white flex items-center justify-center font-bold text-sm shrink-0">
+          1º
+        </div>
+        <div>
+          <h4 class="text-xs font-bold text-[#0071e3] uppercase tracking-wider">O Próximo Passo Concreto (15 Minutos):</h4>
+          <p class="text-xs text-slate-800 mt-0.5 leading-relaxed">
+            Corrigir a query do Kanban para que a equipe de recepção/atendimento veja as solicitações de ASO independentemente do filtro estrito de setor técnico, e criar as tabelas <code class="font-mono text-[11px] bg-white px-1 py-0.5 rounded border border-blue-200">agenda_disponibilidade</code> e <code class="font-mono text-[11px] bg-white px-1 py-0.5 rounded border border-blue-200">agendamentos_aso</code> no banco PostgreSQL existente da VPS.
+          </p>
+        </div>
+      </div>
+    </section>
+
+    <!-- Alinhamento dos Conselheiros (Visual Spectrum) -->
+    <section class="bg-white border border-[#e5e5ea] rounded-3xl p-6 sm:p-8 shadow-xs space-y-4">
+      <h3 class="text-sm font-bold uppercase tracking-wider text-[#86868b]">Espectro de Convergência do Conselho</h3>
+      <div class="grid grid-cols-1 sm:grid-cols-5 gap-3">
+        <div class="p-3 rounded-2xl border border-rose-200 bg-rose-50/40 text-center space-y-1">
+          <div class="text-xs font-bold text-rose-900">The Contrarian</div>
+          <div class="text-[10px] font-semibold text-rose-700">Anti-Repo Externo</div>
+          <p class="text-[10px] text-slate-600">Alerta de jejum e risco de ASO inválido sem triagem.</p>
+        </div>
+        <div class="p-3 rounded-2xl border border-blue-200 bg-blue-50/40 text-center space-y-1">
+          <div class="text-xs font-bold text-[#0071e3]">First Principles</div>
+          <div class="text-[10px] font-semibold text-blue-700">Capacidade Clínica</div>
+          <p class="text-[10px] text-slate-600">ASO é reserva de vazão médica, não texto em Kanban.</p>
+        </div>
+        <div class="p-3 rounded-2xl border border-amber-200 bg-amber-50/40 text-center space-y-1">
+          <div class="text-xs font-bold text-amber-900">The Expansionist</div>
+          <div class="text-[10px] font-semibold text-amber-700">Guia com QR Code</div>
+          <p class="text-[10px] text-slate-600">Transformar em self-service com WhatsApp automático.</p>
+        </div>
+        <div class="p-3 rounded-2xl border border-purple-200 bg-purple-50/40 text-center space-y-1">
+          <div class="text-xs font-bold text-purple-900">The Outsider</div>
+          <div class="text-[10px] font-semibold text-purple-700">Toque a Campainha</div>
+          <p class="text-[10px] text-slate-600">Se o operador não ouve o pedido, a agenda não serve.</p>
+        </div>
+        <div class="p-3 rounded-2xl border border-emerald-200 bg-emerald-50/40 text-center space-y-1">
+          <div class="text-xs font-bold text-emerald-900">The Executor</div>
+          <div class="text-[10px] font-semibold text-emerald-700">Plano Segunda-Feira</div>
+          <p class="text-[10px] text-slate-600">Ajustar RBAC + 3 tabelas Postgres + disparo WAHA.</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- Respostas Completas dos 5 Conselheiros (Colapsáveis) -->
+    <section class="bg-white border border-[#e5e5ea] rounded-3xl p-6 sm:p-8 shadow-xs space-y-3">
+      <h3 class="text-sm font-bold uppercase tracking-wider text-[#86868b] mb-2">Análises Individuais Detalhadas</h3>
+
+      <details class="group border border-[#e5e5ea] rounded-2xl p-4 bg-[#fbfbfd]">
+        <summary class="font-bold text-xs sm:text-sm text-[#1d1d1f] cursor-pointer flex items-center justify-between">
+          <span class="flex items-center gap-2"><span class="w-2.5 h-2.5 rounded-full bg-rose-500"></span> 1. The Contrarian (O Crítico Radical)</span>
+          <span class="text-xs text-[#86868b] group-open:rotate-180 transition-transform">▼</span>
+        </summary>
+        <div class="text-xs text-slate-700 mt-3 pt-3 border-t border-[#e5e5ea] space-y-2 leading-relaxed">
+          <p>O maior erro é achar que agendar um ASO é igual a marcar uma reunião de 15 minutos no Calendly ou Cal.com. ASO Admissional de escritório leva 15 min; ASO de fábrica exige Audiometria (com 14h de repouso acústico prévio), Espirometria, Eletrocardiograma, Acuidade Visual e Coleta de Sangue em jejum. Se o cliente apenas "escolhe um horário" num calendário genérico, o trabalhador chega às 14h da tarde sem jejum, sem repouso auditivo, e o médico não pode emitir o atestado.</p>
+          <p>Se você não sabe para onde o pedido vai, colocar ferramenta na frente é automatizar o caos. Hoje o pedido sumiu porque o Kanban isola por setor e ninguém recebe alerta push. Veredito: proibido embutir repo externo genérico. A disponibilidade precisa ser baseada em slots de capacidade clínica gerenciados no VitaCare.</p>
+        </div>
+      </details>
+
+      <details class="group border border-[#e5e5ea] rounded-2xl p-4 bg-[#fbfbfd]">
+        <summary class="font-bold text-xs sm:text-sm text-[#1d1d1f] cursor-pointer flex items-center justify-between">
+          <span class="flex items-center gap-2"><span class="w-2.5 h-2.5 rounded-full bg-blue-500"></span> 2. The First Principles Thinker (Primeiros Princípios)</span>
+          <span class="text-xs text-[#86868b] group-open:rotate-180 transition-transform">▼</span>
+        </summary>
+        <div class="text-xs text-slate-700 mt-3 pt-3 border-t border-[#e5e5ea] space-y-2 leading-relaxed">
+          <p>Um agendamento ocupacional é a sincronização de 4 entidades: (1) Demanda Jurídica (RH e eSocial S-2220), (2) Preparação do Trabalhador (jejum e repouso), (3) Capacidade Física da Clínica/Médico (quantos atendimentos por hora), e (4) Ordem de Serviço Operacional (guia e faturamento).</p>
+          <p>O pedido atual sumiu porque o sistema o tratou como texto solto em um Kanban. Kanban é para pendências humanas; agendamento é <strong>reserva de capacidade com data e hora</strong>. O pedido deve entrar em <code class="font-mono text-[10px]">agenda_medica</code>, disparar WhatsApp automático ao trabalhador com mapa e instruções, e alimentar a fila da recepção da clínica.</p>
+        </div>
+      </details>
+
+      <details class="group border border-[#e5e5ea] rounded-2xl p-4 bg-[#fbfbfd]">
+        <summary class="font-bold text-xs sm:text-sm text-[#1d1d1f] cursor-pointer flex items-center justify-between">
+          <span class="flex items-center gap-2"><span class="w-2.5 h-2.5 rounded-full bg-amber-500"></span> 3. The Expansionist (O Visionário de Negócio)</span>
+          <span class="text-xs text-[#86868b] group-open:rotate-180 transition-transform">▼</span>
+        </summary>
+        <div class="text-xs text-slate-700 mt-3 pt-3 border-t border-[#e5e5ea] space-y-2 leading-relaxed">
+          <p>Esse gargalo é a maior oportunidade de produto da história da VitaCare. O modelo de Agendamento Inteligente com Guia Instantânea permite que o RH escolha o colaborador, o cargo já identifique os exames necessários do PGR/PCMSO, e gere na hora a Guia de Encaminhamento com QR Code.</p>
+          <p>O trabalhador recebe no WhatsApp o lembrete com a rota no Google Maps. A equipe da VitaCare não digita nada no dia do exame: só escaneia o QR Code ou biometra. O RH cliente ganha um dashboard de absenteísmo (quem foi, quem faltou), garantindo retenção máxima do contrato.</p>
+        </div>
+      </details>
+
+      <details class="group border border-[#e5e5ea] rounded-2xl p-4 bg-[#fbfbfd]">
+        <summary class="font-bold text-xs sm:text-sm text-[#1d1d1f] cursor-pointer flex items-center justify-between">
+          <span class="flex items-center gap-2"><span class="w-2.5 h-2.5 rounded-full bg-purple-500"></span> 4. The Outsider (Visão Externa Desapaixonada)</span>
+          <span class="text-xs text-[#86868b] group-open:rotate-180 transition-transform">▼</span>
+        </summary>
+        <div class="text-xs text-slate-700 mt-3 pt-3 border-t border-[#e5e5ea] space-y-2 leading-relaxed">
+          <p>O que aconteceu foi simples: o cliente comprou um serviço, a tela deu parabéns, e a empresa não viu. Antes de discutir inteligência artificial ou bibliotecas de código aberto, resolva a campainha básica. Se não tem badge, som ou notificação no WhatsApp dos atendentes, ninguém atende.</p>
+          <p>Toda vez que uma equipe de tecnologia se perde nos requisitos de negócio, ela quer baixar um repositório do GitHub. O repositório vai trazer 50 telas que ninguém usa, banco de dados isolado e dor de cabeça. O dono quer definir horários simples: Segunda a Sexta, 8h às 12h, 4 pessoas por hora. Mantenham simples.</p>
+        </div>
+      </details>
+
+      <details class="group border border-[#e5e5ea] rounded-2xl p-4 bg-[#fbfbfd]">
+        <summary class="font-bold text-xs sm:text-sm text-[#1d1d1f] cursor-pointer flex items-center justify-between">
+          <span class="flex items-center gap-2"><span class="w-2.5 h-2.5 rounded-full bg-emerald-500"></span> 5. The Executor (Engenharia de Produção)</span>
+          <span class="text-xs text-[#86868b] group-open:rotate-180 transition-transform">▼</span>
+        </summary>
+        <div class="text-xs text-slate-700 mt-3 pt-3 border-t border-[#e5e5ea] space-y-2 leading-relaxed">
+          <p>Causa técnica comprovada no código: <code class="font-mono text-[10px]">solicitar-exame</code> gravou <code class="font-mono text-[10px]">setor='agendamento'</code>. No banco, Ariana e Carolina têm <code class="font-mono text-[10px]">setor_padrao='tecnico'</code>. O backend filtra <code class="font-mono text-[10px]">WHERE d.setor = req.user.setor_padrao</code>. Logo, o card fica invisível para elas.</p>
+          <p>Plano técnico: Não subir novos contêineres. Já temos PostgreSQL e Cal.com na VPS. Criar 2 tabelas relacionais nativas (<code class="font-mono text-[10px]">agenda_disponibilidade</code> e <code class="font-mono text-[10px]">agendamentos_aso</code>), disparar mensagem via WAHA para RH e trabalhador, e ajustar a query do Kanban para a recepção.</p>
+        </div>
+      </details>
+    </section>
+
+    <!-- Footer -->
+    <footer class="text-center text-xs text-[#86868b] py-4">
+      VitaCare Ocupacional • Sessão Karpathy LLM Council • Documento Arquivado em <code class="font-mono">docs/council-transcript-20261126-1545.md</code>
+    </footer>
+
+  </div>
+</body>
+</html>

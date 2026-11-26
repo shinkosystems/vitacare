@@ -122,51 +122,28 @@
   </div>
 
   <!-- ========================================================================= -->
-  <!-- 2. APLICAÇÃO PRINCIPAL (NAVBAR + CORPO APPLE HIG) -->
+  <!-- 2. APLICAÇÃO PRINCIPAL (HEADER + SIDEBAR RESPONSIVA + CORPO APPLE HIG) -->
   <!-- ========================================================================= -->
-  <div id="app-view" class="h-full flex flex-col hidden bg-[#f5f5f7] pb-16 md:pb-0">
+  <div id="app-view" class="h-full flex flex-col hidden bg-[#f5f5f7]">
 
     <!-- Top Navbar (Apple Frosted Glass) -->
-        <!-- Top Navbar (Apple Frosted Glass) -->
-    <header class="h-14 bg-white/85 backdrop-blur-xl border-b border-[#e5e5ea] flex items-center justify-between px-3 sm:px-5 z-20 shrink-0">
-      <!-- Marca & Setor -->
-      <div class="flex items-center gap-2 sm:gap-3 shrink-0">
-        <img src="img/logo-vitacare.png" alt="VitaCare" class="h-6 sm:h-7 w-auto object-contain">
+    <header class="h-14 bg-white/85 backdrop-blur-xl border-b border-[#e5e5ea] flex items-center justify-between px-3 sm:px-5 z-30 shrink-0">
+      <!-- Hambúrguer (Tablet/Mobile) + Marca & Setor -->
+      <div class="flex items-center gap-2 sm:gap-3 shrink-0 min-w-0">
+        <button type="button" id="btn-menu-mobile" onclick="toggleMenuLateral()" aria-label="Abrir menu de navegação" title="Menu"
+          class="lg:hidden p-2 -ml-1 rounded-xl text-[#1d1d1f] hover:bg-[#ebebed] active:scale-95 transition shrink-0 focus:outline-none">
+          <i data-feather="menu" class="w-5 h-5"></i>
+        </button>
+        <button type="button" onclick="irParaInicio()" title="Voltar para o início"
+          class="flex items-center cursor-pointer hover:opacity-80 active:scale-95 transition shrink-0 focus:outline-none">
+          <img src="img/logo-vitacare.png" alt="VitaCare" class="h-6 sm:h-7 w-auto object-contain">
+        </button>
         <div class="h-4 w-px bg-[#e5e5ea] hidden sm:block"></div>
-        <span class="text-[10px] sm:text-xs font-semibold px-2 py-0.5 sm:px-2.5 sm:py-1 rounded-full bg-blue-50 text-[#0071e3] border border-blue-200/60 flex items-center gap-1.5 shrink-0">
-          <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
-          <span id="header-user-setor">Comercial</span>
+        <span class="text-[10px] sm:text-xs font-semibold px-2 py-0.5 sm:px-2.5 sm:py-1 rounded-full bg-blue-50 text-[#0071e3] border border-blue-200/60 flex items-center gap-1.5 shrink-0 truncate max-w-[160px] sm:max-w-none">
+          <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse shrink-0"></span>
+          <span id="header-user-setor" class="truncate">Comercial</span>
         </span>
       </div>
-
-      <!-- Abas de Navegação (Desktop apenas - no mobile usa Bottom Tab Bar nativa) -->
-      <nav class="hidden md:flex items-center gap-1.5 bg-[#ebebed] p-1.5 rounded-2xl border border-[#e5e5ea] shadow-2xs">
-        <button id="nav-btn-chat" onclick="trocarAbaPrincipal('chat')"
-          class="px-4 py-2 rounded-xl text-xs font-semibold transition-all flex items-center gap-2 bg-white text-[#1d1d1f] shadow-xs">
-          <i data-feather="message-square" class="w-3.5 h-3.5 text-[#0071e3]"></i>
-          <span>Atendimento WhatsApp</span>
-        </button>
-        <button id="nav-btn-kanban" onclick="trocarAbaPrincipal('kanban')"
-          class="px-4 py-2 rounded-xl text-xs font-medium text-[#86868b] hover:text-[#1d1d1f] hover:bg-white/50 transition-all flex items-center gap-2">
-          <i data-feather="trello" class="w-3.5 h-3.5"></i>
-          <span>Demandas (Kanban)</span>
-        </button>
-        <button id="nav-btn-clientes" onclick="trocarAbaPrincipal('clientes')"
-          class="px-4 py-2 rounded-xl text-xs font-medium text-[#86868b] hover:text-[#1d1d1f] hover:bg-white/50 transition-all flex items-center gap-2">
-          <i data-feather="briefcase" class="w-3.5 h-3.5"></i>
-          <span>Empresas & Clientes</span>
-        </button>
-        <button id="nav-btn-waha" onclick="abrirModalWaha()"
-          class="px-4 py-2 rounded-xl text-xs font-medium text-[#86868b] hover:text-[#1d1d1f] hover:bg-white/50 transition-all flex items-center gap-2">
-          <i data-feather="smartphone" class="w-3.5 h-3.5"></i>
-          <span>WhatsApp (3 Filas)</span>
-        </button>
-        <button id="nav-btn-admin" onclick="trocarAbaPrincipal('admin')"
-          class="px-4 py-2 rounded-xl text-xs font-medium text-[#86868b] hover:text-[#1d1d1f] hover:bg-white/50 transition-all flex items-center gap-2 hidden">
-          <i data-feather="bar-chart-2" class="w-3.5 h-3.5 text-amber-600"></i>
-          <span>Admin & Métricas</span>
-        </button>
-      </nav>
 
       <!-- Usuário & Logout -->
       <div class="flex items-center gap-1.5 sm:gap-2 shrink-0">
@@ -192,6 +169,89 @@
         </button>
       </div>
     </header>
+
+    <!-- Corpo Principal: Sidebar Lateral (Desktop) / Drawer Hambúrguer (Tablet & Mobile) + Conteúdo -->
+    <div class="flex-1 flex min-h-0 overflow-hidden relative">
+
+      <!-- Backdrop do Menu Hambúrguer (Tablet & Mobile) -->
+      <div id="sidebar-backdrop" onclick="fecharMenuLateral()"
+        class="fixed inset-0 z-40 bg-black/25 backdrop-blur-[2px] hidden lg:hidden transition-opacity"></div>
+
+      <!-- Menu Lateral / Drawer -->
+      <aside id="app-sidebar" aria-label="Navegação principal"
+        class="fixed inset-y-0 left-0 z-50 w-64 max-w-[82vw] bg-white/95 backdrop-blur-2xl border-r border-[#e5e5ea] flex flex-col transform -translate-x-full transition-transform duration-200 ease-out shadow-2xl lg:shadow-none lg:static lg:translate-x-0 lg:w-60 lg:shrink-0 lg:bg-white/85">
+
+        <!-- Cabeçalho do Drawer (apenas Tablet & Mobile) -->
+        <div class="h-14 px-4 border-b border-[#e5e5ea] flex items-center justify-between lg:hidden shrink-0">
+          <img src="img/logo-vitacare.png" alt="VitaCare" class="h-6 w-auto object-contain">
+          <button type="button" onclick="fecharMenuLateral()" aria-label="Fechar menu"
+            class="p-1.5 rounded-xl text-[#86868b] hover:text-[#1d1d1f] hover:bg-[#ebebed] transition">
+            <i data-feather="x" class="w-4 h-4"></i>
+          </button>
+        </div>
+
+        <!-- Itens de Navegação -->
+        <nav class="flex-1 overflow-y-auto p-3 space-y-5">
+          <div class="space-y-1">
+            <div class="px-3 pb-1 text-[10px] font-semibold uppercase tracking-wider text-[#86868b]">Operação</div>
+
+            <button id="nav-btn-chat" onclick="trocarAbaPrincipal('chat')"
+              class="w-full px-3 py-2.5 rounded-xl text-xs font-semibold transition-all flex items-center gap-3 bg-blue-50/90 text-[#0071e3] shadow-2xs">
+              <i data-feather="message-square" class="w-4 h-4 shrink-0"></i>
+              <span class="truncate">Atendimento WhatsApp</span>
+            </button>
+
+            <button id="nav-btn-email" onclick="trocarAbaPrincipal('email')"
+              class="w-full px-3 py-2.5 rounded-xl text-xs font-medium text-[#515154] hover:text-[#1d1d1f] hover:bg-[#f5f5f7] transition-all flex items-center gap-3">
+              <i data-feather="mail" class="w-4 h-4 shrink-0"></i>
+              <span class="truncate">E-mail</span>
+            </button>
+
+            <button id="nav-btn-kanban" onclick="trocarAbaPrincipal('kanban')"
+              class="w-full px-3 py-2.5 rounded-xl text-xs font-medium text-[#515154] hover:text-[#1d1d1f] hover:bg-[#f5f5f7] transition-all flex items-center gap-3">
+              <i data-feather="trello" class="w-4 h-4 shrink-0"></i>
+              <span class="truncate">Demandas (Kanban)</span>
+            </button>
+
+            <button id="nav-btn-clientes" onclick="trocarAbaPrincipal('clientes')"
+              class="w-full px-3 py-2.5 rounded-xl text-xs font-medium text-[#515154] hover:text-[#1d1d1f] hover:bg-[#f5f5f7] transition-all flex items-center gap-3">
+              <i data-feather="briefcase" class="w-4 h-4 shrink-0"></i>
+              <span class="truncate">Empresas & Clientes</span>
+            </button>
+
+            <button id="nav-btn-inspecoes" onclick="trocarAbaPrincipal('inspecoes')"
+              class="w-full px-3 py-2.5 rounded-xl text-xs font-medium text-[#515154] hover:text-[#1d1d1f] hover:bg-[#f5f5f7] transition-all flex items-center gap-3 hidden">
+              <i data-feather="clipboard" class="w-4 h-4 shrink-0"></i>
+              <span class="truncate">Inspeções SST</span>
+            </button>
+          </div>
+
+          <div id="sidebar-group-admin" class="space-y-1 pt-3 border-t border-[#e5e5ea]/80 hidden">
+            <div class="px-3 pb-1 text-[10px] font-semibold uppercase tracking-wider text-[#86868b]">Gestão & Diretoria</div>
+
+            <button id="nav-btn-waha" onclick="abrirModalWaha()"
+              class="w-full px-3 py-2.5 rounded-xl text-xs font-medium text-[#515154] hover:text-[#1d1d1f] hover:bg-[#f5f5f7] transition-all flex items-center gap-3 hidden">
+              <i data-feather="smartphone" class="w-4 h-4 shrink-0"></i>
+              <span class="truncate">WhatsApp (3 Filas)</span>
+            </button>
+
+            <button id="nav-btn-admin" onclick="trocarAbaPrincipal('admin')"
+              class="w-full px-3 py-2.5 rounded-xl text-xs font-medium text-[#515154] hover:text-[#1d1d1f] hover:bg-[#f5f5f7] transition-all flex items-center gap-3 hidden">
+              <i data-feather="bar-chart-2" class="w-4 h-4 shrink-0 text-amber-600"></i>
+              <span class="truncate">Admin & Métricas</span>
+            </button>
+          </div>
+        </nav>
+
+        <!-- Rodapé Sutil da Sidebar -->
+        <div class="px-4 py-3 border-t border-[#e5e5ea]/80 flex items-center gap-2 shrink-0">
+          <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 shrink-0"></span>
+          <span class="text-[10px] text-[#86868b] font-medium truncate">Shinkō Systems • Nuvem Soberana</span>
+        </div>
+      </aside>
+
+      <!-- Área de Conteúdo das Seções -->
+      <div class="flex-1 flex min-w-0 min-h-0 overflow-hidden">
 
     <!-- ======================================================================= -->
     <!-- 3. VIEW: CHAT MULTIATENDENTE (APPLE MESSAGES SPLIT-VIEW) -->
@@ -273,10 +333,15 @@
                 <div class="flex items-center gap-2 text-xs text-[#86868b] mt-0.5 truncate">
                   <span id="active-chat-telefone" class="truncate font-mono text-[11px]">Telefone</span>
                   <span class="text-slate-300">•</span>
-                  <button onclick="abrirModalVincularEmpresa()" id="active-chat-empresa-btn" title="Clique para vincular a uma empresa cliente"
+                  <button onclick="clicarEmpresaChatAtivo()" id="active-chat-empresa-btn" title="Clique para vincular a uma empresa cliente"
                     class="hover:underline inline-flex items-center gap-1 text-[#0071e3] font-semibold text-xs transition truncate">
                     <i data-feather="link" class="w-3 h-3 shrink-0"></i>
                     <span id="active-chat-empresa" class="truncate">Vincular Empresa</span>
+                  </button>
+                  <button onclick="abrirModalVincularEmpresa()" id="active-chat-empresa-editar-btn" title="Pesquisar ou trocar empresa vinculada"
+                    class="hidden inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-[#ebebed] hover:bg-blue-50 text-[#6e6e73] hover:text-[#0071e3] text-[10px] font-semibold transition shrink-0">
+                    <i data-feather="search" class="w-2.5 h-2.5"></i>
+                    <span>Alterar</span>
                   </button>
                 </div>
               </div>
@@ -562,20 +627,40 @@
               <i data-feather="users" class="w-3.5 h-3.5"></i>
               <span>Gestão de Usuários</span>
             </button>
+            <button id="admin-tab-btn-outlook" onclick="trocarAbaAdmin('outlook')"
+              class="px-4 py-2 rounded-xl text-[#86868b] hover:text-[#1d1d1f] hover:bg-white/50 font-medium text-xs flex items-center gap-2 transition-all">
+              <i data-feather="mail" class="w-3.5 h-3.5 text-[#0071e3]"></i>
+              <span>Monitor Outlook (SLAs)</span>
+            </button>
+            <button id="admin-tab-btn-agenda" onclick="trocarAbaAdmin('agenda')"
+              class="px-4 py-2 rounded-xl text-[#86868b] hover:text-[#1d1d1f] hover:bg-white/50 font-medium text-xs flex items-center gap-2 transition-all">
+              <i data-feather="calendar" class="w-3.5 h-3.5 text-amber-600"></i>
+              <span>Grade Clínica & Recepção ASO</span>
+            </button>
           </div>
         </div>
 
         <!-- Linha 2 no Mobile: Abas Segmentadas (Dashboard vs Usuários) Full Width (Fixas e Estáveis) -->
-        <div class="flex md:hidden items-center bg-[#ebebed] p-1 rounded-xl border border-[#e5e5ea] w-full">
+        <div class="flex md:hidden items-center bg-[#ebebed] p-1 rounded-xl border border-[#e5e5ea] w-full overflow-x-auto">
           <button id="admin-tab-mobile-dash" onclick="trocarAbaAdmin('dashboard')"
-            class="flex-1 py-1 px-2 rounded-lg bg-white text-[#1d1d1f] font-semibold text-[11px] shadow-xs text-center flex items-center justify-center gap-1.5 transition-all">
+            class="flex-1 py-1 px-2 rounded-lg bg-white text-[#1d1d1f] font-semibold text-[11px] shadow-xs text-center flex items-center justify-center gap-1.5 transition-all whitespace-nowrap">
             <i data-feather="pie-chart" class="w-3.5 h-3.5 text-[#0071e3]"></i>
             <span>Dashboard</span>
           </button>
           <button id="admin-tab-mobile-users" onclick="trocarAbaAdmin('usuarios')"
-            class="flex-1 py-1 px-2 rounded-lg text-[#86868b] text-[11px] font-medium text-center flex items-center justify-center gap-1.5 transition-all">
+            class="flex-1 py-1 px-2 rounded-lg text-[#86868b] text-[11px] font-medium text-center flex items-center justify-center gap-1.5 transition-all whitespace-nowrap">
             <i data-feather="users" class="w-3.5 h-3.5"></i>
             <span>Usuários</span>
+          </button>
+          <button id="admin-tab-mobile-outlook" onclick="trocarAbaAdmin('outlook')"
+            class="flex-1 py-1 px-2 rounded-lg text-[#86868b] text-[11px] font-medium text-center flex items-center justify-center gap-1.5 transition-all whitespace-nowrap">
+            <i data-feather="mail" class="w-3.5 h-3.5"></i>
+            <span>Outlook</span>
+          </button>
+          <button id="admin-tab-mobile-agenda" onclick="trocarAbaAdmin('agenda')"
+            class="flex-1 py-1 px-2 rounded-lg text-[#86868b] text-[11px] font-medium text-center flex items-center justify-center gap-1.5 transition-all whitespace-nowrap">
+            <i data-feather="calendar" class="w-3.5 h-3.5"></i>
+            <span>Agenda ASO</span>
           </button>
         </div>
 
@@ -771,7 +856,256 @@
         </div>
       </div>
 
-    </main>
+    
+      <!-- SUB-VIEW 3: CONECTOR IMAP/SMTP, VÍNCULO DE USUÁRIOS & MONITOR SLAs [VTC-OUTLOOK-01] -->
+      <div id="admin-subview-outlook" class="flex-1 overflow-y-auto p-3.5 sm:p-6 pb-24 md:pb-6 space-y-5 hidden">
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <div class="flex flex-wrap items-center gap-2">
+              <h3 class="text-base sm:text-lg font-bold text-[#1d1d1f] tracking-tight">Conector E-mail (IMAP/SMTP), Vínculos & Monitor de SLAs</h3>
+              <span id="out-status-badge" class="text-[11px] font-semibold px-3 py-1 rounded-full bg-slate-100 text-[#6e6e73] border border-[#e5e5ea]">Carregando...</span>
+            </div>
+            <p class="text-xs text-[#86868b] mt-0.5">Conexão nativa via IMAP (993/SSL) + SMTP (465/SSL) sincronizada com o Outlook, com Webmail integrado, associação por operador e alertas WAHA.</p>
+          </div>
+          <div class="flex items-center gap-2 shrink-0">
+            <button onclick="testarConexaoOutlook()" class="px-3.5 py-2 rounded-xl bg-white border border-[#d2d2d7] hover:border-[#0071e3] text-xs font-semibold text-[#1d1d1f] transition-all">Testar IMAP/SMTP</button>
+            <button onclick="executarVarreduraOutlookAgora()" class="px-4 py-2 rounded-xl bg-[#0071e3] hover:bg-[#0077ed] text-white text-xs font-semibold shadow-xs transition-all">Executar Varredura Agora</button>
+          </div>
+        </div>
+
+        <!-- KPIs Reais 30 dias -->
+        <div class="grid grid-cols-2 lg:grid-cols-4 gap-3">
+          <div class="bg-white rounded-2xl border border-[#e5e5ea] p-4">
+            <div class="text-[11px] font-semibold text-[#86868b]">Threads Monitoradas (30d)</div>
+            <div id="kpi-out-total" class="text-2xl font-bold text-[#1d1d1f] mt-1">0</div>
+          </div>
+          <div class="bg-white rounded-2xl border border-[#e5e5ea] p-4">
+            <div class="text-[11px] font-semibold text-[#86868b]">SLAs Estourados</div>
+            <div id="kpi-out-estourados" class="text-2xl font-bold text-red-600 mt-1">0</div>
+          </div>
+          <div class="bg-white rounded-2xl border border-[#e5e5ea] p-4">
+            <div class="text-[11px] font-semibold text-[#86868b]">Aguardando Resposta</div>
+            <div id="kpi-out-aguardando" class="text-2xl font-bold text-amber-600 mt-1">0</div>
+          </div>
+          <div class="bg-white rounded-2xl border border-[#e5e5ea] p-4">
+            <div class="text-[11px] font-semibold text-[#86868b]">Cumprimento de SLA</div>
+            <div id="kpi-out-taxa" class="text-2xl font-bold text-[#0071e3] mt-1">—</div>
+          </div>
+        </div>
+
+        <!-- Servidor IMAP/SMTP + Caixas Monitoradas & Vínculo de Usuários -->
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-4">
+          <form onsubmit="salvarConfigOutlook(event)" class="lg:col-span-5 bg-white rounded-2xl border border-[#e5e5ea] p-5 space-y-3">
+            <div class="flex items-center justify-between">
+              <h4 class="text-sm font-bold text-[#1d1d1f]">Servidor Corporativo (IMAP / SMTP)</h4>
+              <label class="flex items-center gap-1.5 text-xs font-semibold text-[#1d1d1f] cursor-pointer">
+                <input id="out-ativo" type="checkbox" class="rounded border-[#d2d2d7] text-[#0071e3]">
+                <span>Monitor Ativo</span>
+              </label>
+            </div>
+            <p id="out-ultimo-teste-msg" class="text-[11px] text-[#6e6e73] bg-[#f5f5f7] rounded-xl px-3 py-2 border border-[#e5e5ea]"></p>
+            <div class="grid grid-cols-3 gap-2">
+              <div class="col-span-2">
+                <label class="block text-[11px] font-semibold text-[#6e6e73] mb-1">Servidor IMAP (Entrada SSL)</label>
+                <input id="out-imap-host" type="text" value="imap.email.com.br" class="w-full px-3 py-2 rounded-xl border border-[#d2d2d7] bg-[#fbfbfd] text-xs">
+              </div>
+              <div>
+                <label class="block text-[11px] font-semibold text-[#6e6e73] mb-1">Porta IMAP</label>
+                <input id="out-imap-port" type="number" value="993" class="w-full px-3 py-2 rounded-xl border border-[#d2d2d7] bg-[#fbfbfd] text-xs">
+              </div>
+            </div>
+            <div class="grid grid-cols-3 gap-2">
+              <div class="col-span-2">
+                <label class="block text-[11px] font-semibold text-[#6e6e73] mb-1">Servidor SMTP (Saída SSL)</label>
+                <input id="out-smtp-host" type="text" value="smtps.email.com.br" class="w-full px-3 py-2 rounded-xl border border-[#d2d2d7] bg-[#fbfbfd] text-xs">
+              </div>
+              <div>
+                <label class="block text-[11px] font-semibold text-[#6e6e73] mb-1">Porta SMTP</label>
+                <input id="out-smtp-port" type="number" value="465" class="w-full px-3 py-2 rounded-xl border border-[#d2d2d7] bg-[#fbfbfd] text-xs">
+              </div>
+            </div>
+            <div class="grid grid-cols-3 gap-2">
+              <div>
+                <label class="block text-[11px] font-semibold text-[#6e6e73] mb-1">Expediente Início</label>
+                <input id="out-horario-ini" type="time" value="08:00" class="w-full px-2.5 py-2 rounded-xl border border-[#d2d2d7] bg-[#fbfbfd] text-xs">
+              </div>
+              <div>
+                <label class="block text-[11px] font-semibold text-[#6e6e73] mb-1">Expediente Fim</label>
+                <input id="out-horario-fim" type="time" value="18:00" class="w-full px-2.5 py-2 rounded-xl border border-[#d2d2d7] bg-[#fbfbfd] text-xs">
+              </div>
+              <div>
+                <label class="block text-[11px] font-semibold text-[#6e6e73] mb-1">WhatsApp Alerta</label>
+                <input id="out-wpp-alerta" type="text" value="5511946811873" class="w-full px-2.5 py-2 rounded-xl border border-[#d2d2d7] bg-[#fbfbfd] text-xs">
+              </div>
+            </div>
+            <div class="pt-1 flex justify-end">
+              <button type="submit" class="px-4 py-2 rounded-xl bg-[#0a192f] hover:bg-slate-800 text-white text-xs font-semibold">Salvar Servidor & SLA</button>
+            </div>
+          </form>
+
+          <div class="lg:col-span-7 bg-white rounded-2xl border border-[#e5e5ea] p-5 space-y-3 flex flex-col">
+            <div class="flex items-center justify-between gap-2">
+              <h4 class="text-sm font-bold text-[#1d1d1f]">Caixas Postais & Associação de Operadores</h4>
+              <span class="text-[11px] text-[#86868b]">Clique em <b>Usuários</b> para associar quem responde cada caixa</span>
+            </div>
+            <form onsubmit="adicionarCaixaOutlook(event)" class="grid grid-cols-1 sm:grid-cols-12 gap-2">
+              <input id="out-caixa-email" type="email" required placeholder="caixa@vitacareocupacional.com.br" class="sm:col-span-4 px-3 py-2 rounded-xl border border-[#d2d2d7] bg-[#fbfbfd] text-xs">
+              <input id="out-caixa-nome" type="text" placeholder="Nome de exibição" class="sm:col-span-3 px-3 py-2 rounded-xl border border-[#d2d2d7] bg-[#fbfbfd] text-xs">
+              <input id="out-caixa-senha" type="password" placeholder="Senha IMAP (AES-256)" class="sm:col-span-3 px-3 py-2 rounded-xl border border-[#d2d2d7] bg-[#fbfbfd] text-xs">
+              <select id="out-caixa-setor" class="sm:col-span-4 px-3 py-2 rounded-xl border border-[#d2d2d7] bg-[#fbfbfd] text-xs">
+                <option value="atendimento">Atendimento</option>
+                <option value="comercial">Comercial</option>
+                <option value="financeiro">Financeiro</option>
+                <option value="tecnico">Técnico SST</option>
+                <option value="agendamento">Agendamento RH</option>
+              </select>
+              <input id="out-caixa-sla" type="number" min="15" max="2880" value="60" title="SLA em minutos úteis" placeholder="SLA (min)" class="sm:col-span-3 px-2.5 py-2 rounded-xl border border-[#d2d2d7] bg-[#fbfbfd] text-xs">
+              <button type="submit" class="sm:col-span-5 px-3 py-2 rounded-xl bg-[#0071e3] hover:bg-[#0077ed] text-white text-xs font-semibold">+ Adicionar / Atualizar Caixa</button>
+            </form>
+            <div id="outlook-caixas-lista" class="space-y-2.5 flex-1 overflow-y-auto max-h-80 pr-0.5"></div>
+          </div>
+        </div>
+
+        <!-- Feed de Eventos de SLA -->
+        <div class="bg-white rounded-2xl border border-[#e5e5ea] p-5 space-y-3">
+          <h4 class="text-sm font-bold text-[#1d1d1f]">Auditoria de Tempos de Resposta (Últimas Threads)</h4>
+          <div id="outlook-eventos-lista" class="space-y-2"></div>
+        </div>
+      </div>
+
+      <!-- SUB-VIEW 4: GRADE DE DISPONIBILIDADE CLÍNICA & RECEPÇÃO ASO [VTC-AGENDA-01] -->
+      <div id="admin-subview-agenda" class="flex-1 overflow-y-auto p-3.5 sm:p-6 pb-24 md:pb-6 space-y-6 hidden">
+        
+        <!-- Header da Agenda -->
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <div class="flex items-center gap-2">
+              <h3 class="text-base sm:text-lg font-bold text-[#1d1d1f] tracking-tight">Grade Clínica & Fila de Recepção ASO</h3>
+              <span class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200">Em Tempo Real</span>
+            </div>
+            <p class="text-xs text-[#86868b] mt-0.5">O gestor define dias de atendimento, horários e capacidade máxima por bloco de 30 minutos. O Portal do Cliente consome essa grade em tempo real.</p>
+          </div>
+          <div class="flex items-center gap-2">
+            <button onclick="carregarGradeAgendaAdmin(); carregarRecepcaoHojeAdmin();" 
+              class="px-3.5 py-2 rounded-xl bg-white border border-[#d2d2d7] hover:border-[#0071e3] text-xs font-semibold text-[#1d1d1f] transition-all flex items-center gap-1.5 shadow-2xs">
+              <i data-feather="refresh-cw" class="w-3.5 h-3.5"></i>
+              <span>Atualizar</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Bloco 1: Fila da Recepção do Dia (Chegadas de Colaboradores) -->
+        <div class="bg-white rounded-3xl border border-[#e5e5ea] p-5 sm:p-6 space-y-4 shadow-xs">
+          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-[#f2f2f7] pb-3">
+            <div class="flex items-center gap-2.5">
+              <div class="w-8 h-8 rounded-xl bg-blue-50 text-[#0071e3] border border-blue-200/60 flex items-center justify-center font-bold text-xs shadow-2xs">
+                <i data-feather="user-check" class="w-4 h-4"></i>
+              </div>
+              <div>
+                <h4 class="text-xs sm:text-sm font-bold text-[#1d1d1f]">Fila de Recepção & Chegadas de Pacientes</h4>
+                <p class="text-[11px] text-[#86868b]">Colaboradores agendados pelo Portal do Cliente para atendimento na clínica</p>
+              </div>
+            </div>
+            <div class="flex items-center gap-2">
+              <span class="text-xs text-[#86868b] font-medium">Data:</span>
+              <input type="date" id="agenda-recepcao-filtro-data" onchange="carregarRecepcaoHojeAdmin(this.value)"
+                class="px-3 py-1.5 rounded-xl border border-[#d2d2d7] bg-[#fbfbfd] text-xs text-[#1d1d1f] focus:outline-none focus:ring-2 focus:ring-[#0071e3]">
+            </div>
+          </div>
+
+          <div class="overflow-x-auto">
+            <table class="w-full text-left text-xs">
+              <thead class="bg-[#fbfbfd] text-[10px] font-bold text-[#86868b] uppercase tracking-wider border-b border-[#e5e5ea]">
+                <tr>
+                  <th class="px-4 py-2.5">Horário</th>
+                  <th class="px-4 py-2.5">Colaborador</th>
+                  <th class="px-4 py-2.5">Cargo / Setor</th>
+                  <th class="px-4 py-2.5">Empresa Cliente</th>
+                  <th class="px-4 py-2.5">Tipo de Exame</th>
+                  <th class="px-4 py-2.5">Guia Nº</th>
+                  <th class="px-4 py-2.5 text-center">Status</th>
+                  <th class="px-4 py-2.5 text-right">Ação Recepção</th>
+                </tr>
+              </thead>
+              <tbody id="agenda-recepcao-tabela-corpo" class="divide-y divide-[#f2f2f7]">
+                <tr><td colspan="8" class="p-6 text-center text-xs text-[#86868b]">Carregando agendamentos...</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- Bloco 2: Grade Semanal de Horários (Configurada pelo Dono/Gestor) -->
+        <div class="bg-white rounded-3xl border border-[#e5e5ea] p-5 sm:p-6 space-y-4 shadow-xs">
+          <div class="flex items-center justify-between border-b border-[#f2f2f7] pb-3">
+            <div class="flex items-center gap-2.5">
+              <div class="w-8 h-8 rounded-xl bg-amber-50 text-amber-700 border border-amber-200/60 flex items-center justify-center font-bold text-xs shadow-2xs">
+                <i data-feather="clock" class="w-4 h-4"></i>
+              </div>
+              <div>
+                <h4 class="text-xs sm:text-sm font-bold text-[#1d1d1f]">Grade Semanal de Capacidade da Clínica</h4>
+                <p class="text-[11px] text-[#86868b]">Defina horários e vagas simultâneas por bloco de 30 minutos</p>
+              </div>
+            </div>
+            <button onclick="salvarGradeAgendaAdmin()" id="btn-salvar-grade-agenda"
+              class="px-4 py-2 rounded-xl bg-[#0071e3] hover:bg-[#0077ed] text-white text-xs font-semibold shadow-xs transition active:scale-95 flex items-center gap-1.5">
+              <i data-feather="save" class="w-3.5 h-3.5"></i>
+              <span>Salvar Grade Semanal</span>
+            </button>
+          </div>
+
+          <div class="overflow-x-auto">
+            <table class="w-full text-left text-xs">
+              <thead class="bg-[#fbfbfd] text-[10px] font-bold text-[#86868b] uppercase tracking-wider border-b border-[#e5e5ea]">
+                <tr>
+                  <th class="px-4 py-2.5">Dia da Semana</th>
+                  <th class="px-4 py-2.5 text-center">Ativo</th>
+                  <th class="px-4 py-2.5">Turno Manhã</th>
+                  <th class="px-4 py-2.5">Turno Tarde</th>
+                  <th class="px-4 py-2.5 text-center">Vagas por Bloco (30m)</th>
+                </tr>
+              </thead>
+              <tbody id="agenda-grade-tabela-corpo" class="divide-y divide-[#f2f2f7]">
+                <tr><td colspan="5" class="p-6 text-center text-xs text-[#86868b]">Carregando grade semanal...</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- Bloco 3: Feriados & Bloqueios Específicos -->
+        <div class="bg-white rounded-3xl border border-[#e5e5ea] p-5 sm:p-6 space-y-4 shadow-xs">
+          <div class="flex items-center justify-between border-b border-[#f2f2f7] pb-3">
+            <div class="flex items-center gap-2.5">
+              <div class="w-8 h-8 rounded-xl bg-rose-50 text-rose-700 border border-rose-200/60 flex items-center justify-center font-bold text-xs shadow-2xs">
+                <i data-feather="slash" class="w-4 h-4"></i>
+              </div>
+              <div>
+                <h4 class="text-xs sm:text-sm font-bold text-[#1d1d1f]">Feriados & Bloqueios de Calendário</h4>
+                <p class="text-[11px] text-[#86868b]">Datas em que a clínica não realiza exames ocupacionais</p>
+              </div>
+            </div>
+          </div>
+
+          <form onsubmit="adicionarBloqueioAgendaAdmin(event)" class="grid grid-cols-1 sm:grid-cols-12 gap-3 items-end">
+            <div class="sm:col-span-4">
+              <label class="block text-[11px] font-semibold text-slate-700 mb-1">Data do Bloqueio</label>
+              <input type="date" id="bloqueio-data" required class="w-full px-3 py-2 rounded-xl border border-[#d2d2d7] bg-[#fbfbfd] text-xs">
+            </div>
+            <div class="sm:col-span-6">
+              <label class="block text-[11px] font-semibold text-slate-700 mb-1">Motivo do Fechamento</label>
+              <input type="text" id="bloqueio-motivo" placeholder="Ex: Feriado Nacional, Manutenção Técnica..." required class="w-full px-3 py-2 rounded-xl border border-[#d2d2d7] bg-[#fbfbfd] text-xs">
+            </div>
+            <div class="sm:col-span-2">
+              <button type="submit" class="w-full px-3 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold shadow-xs transition">
+                + Bloquear
+              </button>
+            </div>
+          </form>
+
+          <div id="agenda-bloqueios-lista" class="flex flex-wrap gap-2 pt-2"></div>
+        </div>
+
+      </div>
+</main>
 
     <!-- ======================================================================= -->
     <!-- 4. SEÇÃO: CATÁLOGO DE EMPRESAS CLIENTES & LAUDOS (TOTALMENTE RESPONSIVA) -->
@@ -779,7 +1113,7 @@
     <main id="clientes-section" class="flex-1 flex flex-col min-h-0 bg-[#f5f5f7] p-3 sm:p-6 pb-24 md:pb-6 overflow-y-auto hidden space-y-4">
         
         <!-- Toolbar Apple HIG -->
-        <div class="bg-white border border-[#e5e5ea] rounded-2xl p-4 sm:p-5 shadow-xs space-y-3.5">
+        <div class="shrink-0 bg-white border border-[#e5e5ea] rounded-2xl p-4 sm:p-5 shadow-xs space-y-3.5">
           <!-- Linha 1: Título & Ação Primária Apple HIG (Sempre alinhados no topo sem quebra) -->
           <div class="flex items-center justify-between gap-3">
             <div class="flex items-center gap-2.5 sm:gap-3 min-w-0">
@@ -844,7 +1178,7 @@
         </div>
 
         <!-- Tabela Desktop -->
-        <div class="hidden md:block bg-white border border-[#e5e5ea] rounded-2xl shadow-xs overflow-hidden">
+        <div class="hidden md:block shrink-0 bg-white border border-[#e5e5ea] rounded-2xl shadow-xs overflow-x-auto">
           <table class="w-full text-left text-xs">
             <thead class="bg-[#fbfbfd] border-b border-[#e5e5ea] text-[11px] font-semibold text-[#86868b] uppercase tracking-wider">
               <tr>
@@ -863,61 +1197,295 @@
         </div>
 
         <!-- Lista Mobile Apple Inset Grouped -->
-        <div id="clientes-lista-mobile" class="md:hidden space-y-2.5">
+        <div id="clientes-lista-mobile" class="md:hidden shrink-0 space-y-2.5">
           <div class="p-8 text-center text-xs text-[#86868b] bg-white rounded-2xl border border-[#e5e5ea]">Carregando clientes...</div>
         </div>
 
     </main>
 
+
     <!-- ======================================================================= -->
-    <!-- BOTTOM TAB BAR NATIVA IOS (EXCLUSIVA MOBILE COM SAFE AREA) -->
+    <!-- SEÇÃO: INSPEÇÕES DE CAMPO SST (PGR/LTCAT + AEP) [VTC-SAV-01] -->
     <!-- ======================================================================= -->
-    <nav id="mobile-tab-bar" class="md:hidden fixed bottom-0 left-0 right-0 z-40 bg-white/90 backdrop-blur-2xl border-t border-[#e5e5ea] pb-[max(env(safe-area-inset-bottom),8px)] pt-1.5 px-3 shadow-[0_-4px_20px_rgba(0,0,0,0.06)]">
-      <div class="flex items-center justify-around">
-        <!-- Tab 1: Chat -->
-        <button id="mobile-nav-btn-chat" onclick="trocarAbaPrincipal('chat')"
-          class="flex flex-col items-center justify-center py-1 px-3 rounded-xl text-[#0071e3] font-semibold transition-all">
-          <i data-feather="message-square" class="w-5 h-5"></i>
-          <span class="text-[10px] mt-1 tracking-tight">Atendimento</span>
-        </button>
-
-        <!-- Tab 2: Kanban -->
-        <button id="mobile-nav-btn-kanban" onclick="trocarAbaPrincipal('kanban')"
-          class="flex flex-col items-center justify-center py-1 px-2.5 rounded-xl text-[#86868b] font-medium transition-all">
-          <i data-feather="trello" class="w-5 h-5"></i>
-          <span class="text-[10px] mt-1 tracking-tight">Demandas</span>
-        </button>
-
-        <!-- Tab 3: Clientes -->
-        <button id="mobile-nav-btn-clientes" onclick="trocarAbaPrincipal('clientes')"
-          class="flex flex-col items-center justify-center py-1 px-2.5 rounded-xl text-[#86868b] font-medium transition-all">
-          <i data-feather="briefcase" class="w-5 h-5"></i>
-          <span class="text-[10px] mt-1 tracking-tight">Clientes</span>
-        </button>
-
-        <!-- Tab 4: WhatsApp 3 Filas -->
-        <button id="mobile-nav-btn-waha" onclick="abrirModalWaha()"
-          class="flex flex-col items-center justify-center py-1 px-2.5 rounded-xl text-[#86868b] font-medium transition-all">
-          <i data-feather="smartphone" class="w-5 h-5"></i>
-          <span class="text-[10px] mt-1 tracking-tight">WhatsApp</span>
-        </button>
-
-        <!-- Tab 5: Admin -->
-        <button id="mobile-nav-btn-admin" onclick="trocarAbaPrincipal('admin')"
-          class="flex flex-col items-center justify-center py-1 px-2.5 rounded-xl text-[#86868b] font-medium transition-all hidden">
-          <i data-feather="bar-chart-2" class="w-5 h-5"></i>
-          <span class="text-[10px] mt-1 tracking-tight">Gestão</span>
+    <main id="inspecoes-section" class="flex-1 flex flex-col min-h-0 bg-[#f5f5f7] p-3 sm:p-6 pb-24 md:pb-6 overflow-y-auto hidden space-y-4">
+      <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div>
+          <h2 class="text-lg sm:text-xl font-bold text-[#1d1d1f] tracking-tight">Inspeções de Campo SST (PGR/LTCAT + AEP)</h2>
+          <p class="text-xs text-[#86868b]">Vistorias técnicas integradas ao catálogo VitaCare, com sync offline, PDF institucional e link temporário para peritos externos.</p>
+        </div>
+        <button onclick="abrirModalNovaInspecao()"
+          class="px-4 py-2.5 rounded-2xl bg-[#0071e3] hover:bg-[#0077ed] text-white text-xs font-semibold shadow-sm transition-all flex items-center justify-center gap-2 shrink-0">
+          <i data-feather="plus" class="w-4 h-4"></i>
+          <span>Nova Inspeção de Campo</span>
         </button>
       </div>
-    </nav>
+
+      <div class="grid grid-cols-2 lg:grid-cols-4 gap-3">
+        <div class="bg-white rounded-2xl border border-[#e5e5ea] p-4">
+          <div class="text-[11px] font-semibold text-[#86868b]">Total de Vistorias</div>
+          <div id="kpi-insp-total" class="text-2xl font-bold text-[#1d1d1f] mt-1">0</div>
+        </div>
+        <div class="bg-white rounded-2xl border border-[#e5e5ea] p-4">
+          <div class="text-[11px] font-semibold text-[#86868b]">Em Andamento</div>
+          <div id="kpi-insp-andamento" class="text-2xl font-bold text-amber-600 mt-1">0</div>
+        </div>
+        <div class="bg-white rounded-2xl border border-[#e5e5ea] p-4">
+          <div class="text-[11px] font-semibold text-[#86868b]">Concluídas / Kanban</div>
+          <div id="kpi-insp-concluidas" class="text-2xl font-bold text-[#0071e3] mt-1">0</div>
+        </div>
+        <div class="bg-white rounded-2xl border border-[#e5e5ea] p-4">
+          <div class="text-[11px] font-semibold text-[#86868b]">Pendências "RE Solicita"</div>
+          <div id="kpi-insp-pendencias" class="text-2xl font-bold text-orange-600 mt-1">0</div>
+        </div>
+      </div>
+
+      <div class="bg-white rounded-2xl border border-[#e5e5ea] p-3 flex flex-col sm:flex-row gap-2.5">
+        <div class="relative flex-1">
+          <input id="inspecoes-busca" oninput="carregarInspecoesCampo()" type="text" placeholder="Buscar por empresa, CNPJ ou responsável técnico..."
+            class="w-full px-3.5 py-2 rounded-xl bg-[#f5f5f7] border border-transparent focus:border-[#0071e3] focus:bg-white text-xs text-[#1d1d1f] focus:outline-none">
+        </div>
+        <select id="inspecoes-filtro-status" onchange="carregarInspecoesCampo()"
+          class="px-3 py-2 rounded-xl bg-[#f5f5f7] border border-[#e5e5ea] text-xs font-medium text-[#1d1d1f] focus:outline-none">
+          <option value="todos">Todos os status</option>
+          <option value="em_andamento">Em andamento</option>
+          <option value="concluida">Concluídas</option>
+          <option value="enviada_kanban">Enviadas ao Kanban</option>
+        </select>
+      </div>
+
+      <div id="inspecoes-lista" class="shrink-0 space-y-3">
+        <div class="p-8 text-center text-xs text-[#86868b] bg-white rounded-2xl border border-[#e5e5ea]">Carregando inspeções de campo...</div>
+      </div>
+    </main>
+
+    <!-- MODAL NOVA INSPEÇÃO -->
+    <div id="modal-nova-inspecao" class="hidden fixed inset-0 z-50 bg-black/40 backdrop-blur-xs flex items-center justify-center p-4">
+      <div class="bg-white rounded-3xl border border-[#e5e5ea] shadow-2xl w-full max-w-lg overflow-hidden">
+        <div class="px-5 py-4 border-b border-[#e5e5ea] flex items-center justify-between">
+          <div>
+            <h3 class="text-sm font-bold text-[#1d1d1f]">Nova Inspeção em Campo SST</h3>
+            <p class="text-[11px] text-[#86868b]">Checklist PGR/LTCAT + AEP com vínculo ao catálogo VitaCare</p>
+          </div>
+          <button onclick="fecharModalNovaInspecao()" class="p-1.5 rounded-xl hover:bg-[#f5f5f7] text-[#86868b]">✕</button>
+        </div>
+        <form onsubmit="criarInspecaoCampo(event)" class="p-5 space-y-3 max-h-[75vh] overflow-y-auto">
+          <div class="relative" id="insp-nova-empresa-wrap">
+            <label class="block text-[11px] font-semibold text-[#6e6e73] mb-1">
+              Empresa do Catálogo VitaCare (<span id="insp-nova-empresa-count">carregando...</span>)
+            </label>
+            <input type="hidden" id="insp-nova-empresa-select" value="">
+            <div class="relative">
+              <input type="text" id="insp-nova-empresa-busca" autocomplete="off"
+                onfocus="abrirDropdownEmpresasInspecao()"
+                oninput="filtrarEmpresasInspecao()"
+                placeholder="Digite para pesquisar por Razão Social, Nome Fantasia ou CNPJ..."
+                class="w-full px-3 pr-8 py-2 rounded-xl border border-[#d2d2d7] bg-[#fbfbfd] text-xs text-[#1d1d1f] focus:outline-none focus:border-[#0071e3] focus:bg-white">
+              <button type="button" id="insp-nova-empresa-limpar" onclick="limparSelecaoEmpresaInspecao()" title="Limpar seleção"
+                class="hidden absolute right-2 top-1/2 -translate-y-1/2 w-5 h-5 rounded-full bg-[#e5e5ea] hover:bg-[#d2d2d7] text-[#1d1d1f] text-[10px] font-bold flex items-center justify-center">✕</button>
+            </div>
+            <div id="insp-nova-empresa-dropdown"
+              class="hidden absolute left-0 right-0 mt-1 max-h-60 overflow-y-auto bg-white border border-[#d2d2d7] rounded-xl shadow-xl z-30 divide-y divide-[#f2f2f7]">
+            </div>
+          </div>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label class="block text-[11px] font-semibold text-[#6e6e73] mb-1">Razão Social / Nome</label>
+              <input id="insp-nova-nome" type="text" required placeholder="Nome da empresa"
+                class="w-full px-3 py-2 rounded-xl border border-[#d2d2d7] bg-[#fbfbfd] text-xs focus:outline-none focus:border-[#0071e3]">
+            </div>
+            <div>
+              <label class="block text-[11px] font-semibold text-[#6e6e73] mb-1">CNPJ</label>
+              <input id="insp-nova-cnpj" type="text" placeholder="00.000.000/0001-00"
+                class="w-full px-3 py-2 rounded-xl border border-[#d2d2d7] bg-[#fbfbfd] text-xs focus:outline-none focus:border-[#0071e3]">
+            </div>
+          </div>
+          <div>
+            <label class="block text-[11px] font-semibold text-[#6e6e73] mb-1">Unidade / Endereço da Obra ou Planta</label>
+            <input id="insp-nova-unid" type="text" placeholder="Ex.: Galpão 02 — Barueri/SP"
+              class="w-full px-3 py-2 rounded-xl border border-[#d2d2d7] bg-[#fbfbfd] text-xs focus:outline-none focus:border-[#0071e3]">
+          </div>
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div>
+              <label class="block text-[11px] font-semibold text-[#6e6e73] mb-1">Data da Visita</label>
+              <input id="insp-nova-data" type="date"
+                class="w-full px-3 py-2 rounded-xl border border-[#d2d2d7] bg-[#fbfbfd] text-xs focus:outline-none focus:border-[#0071e3]">
+            </div>
+            <div>
+              <label class="block text-[11px] font-semibold text-[#6e6e73] mb-1">Responsável Técnico</label>
+              <input id="insp-nova-resp" type="text" placeholder="Nome do TST / Eng."
+                class="w-full px-3 py-2 rounded-xl border border-[#d2d2d7] bg-[#fbfbfd] text-xs focus:outline-none focus:border-[#0071e3]">
+            </div>
+            <div>
+              <label class="block text-[11px] font-semibold text-[#6e6e73] mb-1">Acompanhante</label>
+              <input id="insp-nova-acomp" type="text" placeholder="RH / Gestor"
+                class="w-full px-3 py-2 rounded-xl border border-[#d2d2d7] bg-[#fbfbfd] text-xs focus:outline-none focus:border-[#0071e3]">
+            </div>
+          </div>
+          <label class="flex items-center gap-2 pt-1 cursor-pointer">
+            <input id="insp-nova-gerar-link" type="checkbox" class="rounded border-[#d2d2d7] text-[#0071e3]">
+            <span class="text-xs text-[#1d1d1f] font-medium">Já gerar link temporário para perito/técnico externo</span>
+          </label>
+          <div class="flex justify-end gap-2 pt-3 border-t border-[#e5e5ea]">
+            <button type="button" onclick="fecharModalNovaInspecao()" class="px-4 py-2 rounded-xl bg-[#f5f5f7] text-xs font-semibold text-[#1d1d1f]">Cancelar</button>
+            <button type="submit" class="px-5 py-2 rounded-xl bg-[#0071e3] hover:bg-[#0077ed] text-white text-xs font-semibold shadow-xs">Criar e Abrir Checklist</button>
+          </div>
+        </form>
+      </div>
+    </div>
+
+    <!-- MODAL LINK TEMPORÁRIO PERITO EXTERNO -->
+    <div id="modal-link-perito" class="hidden fixed inset-0 z-50 bg-black/40 backdrop-blur-xs flex items-center justify-center p-4">
+      <div class="bg-white rounded-3xl border border-[#e5e5ea] shadow-2xl w-full max-w-md overflow-hidden">
+        <div class="px-5 py-4 border-b border-[#e5e5ea] flex items-center justify-between">
+          <div>
+            <h3 class="text-sm font-bold text-[#1d1d1f]">Link Temporário — Perito Externo</h3>
+            <p id="link-perito-empresa" class="text-[11px] text-[#86868b]"></p>
+          </div>
+          <button onclick="fecharModalLinkPerito()" class="p-1.5 rounded-xl hover:bg-[#f5f5f7] text-[#86868b]">✕</button>
+        </div>
+        <div class="p-5 space-y-3">
+          <p class="text-xs text-[#6e6e73]">O perito acessa <b>somente esta vistoria</b> pelo celular (zero acesso ao WhatsApp, Kanban ou outras empresas).</p>
+          <div class="grid grid-cols-2 gap-2">
+            <div>
+              <label class="block text-[11px] font-semibold text-[#6e6e73] mb-1">Nome do Perito (opcional)</label>
+              <input id="link-perito-nome" type="text" placeholder="Ex.: Eng. Carlos"
+                class="w-full px-3 py-2 rounded-xl border border-[#d2d2d7] bg-[#fbfbfd] text-xs">
+            </div>
+            <div>
+              <label class="block text-[11px] font-semibold text-[#6e6e73] mb-1">Validade do Link</label>
+              <select id="link-perito-validade" class="w-full px-3 py-2 rounded-xl border border-[#d2d2d7] bg-[#fbfbfd] text-xs">
+                <option value="24">24 horas</option>
+                <option value="72" selected>72 horas (3 dias)</option>
+                <option value="168">7 dias</option>
+                <option value="360">15 dias</option>
+              </select>
+            </div>
+          </div>
+          <div>
+            <label class="block text-[11px] font-semibold text-[#6e6e73] mb-1">Link Seguro Gerado</label>
+            <div class="flex gap-2">
+              <input id="link-perito-url" type="text" readonly placeholder="Clique em Gerar Link abaixo"
+                class="flex-1 px-3 py-2 rounded-xl border border-[#d2d2d7] bg-[#f5f5f7] text-[11px] text-[#1d1d1f]">
+              <button onclick="copiarLinkPerito()" class="px-3 py-2 rounded-xl bg-[#ebebed] hover:bg-[#e0e0e5] text-xs font-semibold text-[#1d1d1f]">Copiar</button>
+            </div>
+            <div id="link-perito-status" class="text-[11px] text-[#0071e3] font-medium mt-1"></div>
+          </div>
+          <div class="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-[#e5e5ea]">
+            <button id="btn-revogar-link-perito" onclick="revogarLinkPeritoAgora()" class="hidden px-3 py-2 rounded-xl border border-red-200 text-red-600 text-xs font-semibold hover:bg-red-50">Revogar</button>
+            <div class="flex gap-2 ml-auto">
+              <a id="btn-wpp-link-perito" href="#" target="_blank" class="hidden px-3 py-2 rounded-xl bg-[#0a192f] text-white text-xs font-semibold">Enviar WhatsApp</a>
+              <button onclick="gerarLinkPeritoAgora()" class="px-4 py-2 rounded-xl bg-[#0071e3] hover:bg-[#0077ed] text-white text-xs font-semibold">Gerar / Renovar Link</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ======================================================================= -->
+    <!-- 4.5 SEÇÃO: WEBMAIL CORPORATIVO INTEGRADO (IMAP + SMTP) [VTC-WEBMAIL-01] -->
+    <!-- ======================================================================= -->
+    <main id="email-section" class="flex-1 flex overflow-hidden hidden bg-[#f5f5f7]">
+      <!-- Coluna Esquerda: Seletor de Caixa + Pastas + Lista de E-mails -->
+      <aside class="w-full md:w-96 bg-[#fbfbfd] border-r border-[#e5e5ea] flex flex-col shrink-0">
+        <div class="p-3.5 border-b border-[#e5e5ea] space-y-2.5 bg-white/80">
+          <div class="flex items-center gap-2">
+            <select id="webmail-caixa-select" onchange="selecionarCaixaWebmail(this.value)"
+              class="flex-1 min-w-0 px-3 py-2 rounded-xl bg-[#f5f5f7] border border-[#e5e5ea] text-xs font-semibold text-[#1d1d1f] focus:outline-none focus:border-[#0071e3]">
+              <option value="">Carregando caixas...</option>
+            </select>
+            <button type="button" onclick="carregarMensagensWebmail()" title="Atualizar IMAP"
+              class="p-2 rounded-xl bg-white border border-[#e5e5ea] hover:border-[#0071e3] text-[#1d1d1f] transition">
+              <i data-feather="refresh-cw" class="w-3.5 h-3.5"></i>
+            </button>
+            <button type="button" onclick="abrirModalNovoEmail()" title="Novo E-mail"
+              class="px-3 py-2 rounded-xl bg-[#0071e3] hover:bg-[#0077ed] text-white text-xs font-semibold shrink-0 transition">
+              + Novo
+            </button>
+          </div>
+          <div class="flex gap-1 text-[11px] font-medium bg-[#ebebed]/80 p-0.5 rounded-xl border border-[#e5e5ea]/80">
+            <button type="button" id="webmail-pasta-inbox" onclick="trocarPastaWebmail('INBOX')"
+              class="flex-1 py-1.5 rounded-lg bg-white text-[#1d1d1f] font-semibold shadow-xs transition">Caixa de Entrada</button>
+            <button type="button" id="webmail-pasta-sent" onclick="trocarPastaWebmail('__SENT__')"
+              class="flex-1 py-1.5 rounded-lg text-[#86868b] hover:text-[#1d1d1f] transition">Enviados</button>
+          </div>
+          <div class="relative">
+            <span class="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-[#86868b]">
+              <i data-feather="search" class="w-3.5 h-3.5"></i>
+            </span>
+            <input type="text" id="webmail-busca" oninput="debounceBuscaWebmail()" placeholder="Buscar assunto ou remetente..."
+              class="w-full pl-9 pr-3 py-1.5 bg-[#ebebed] border border-transparent focus:border-[#0071e3] focus:bg-white rounded-xl text-xs text-[#1d1d1f] placeholder-[#86868b] focus:outline-none transition">
+          </div>
+        </div>
+        <div id="webmail-lista" class="flex-1 overflow-y-auto p-2 space-y-1">
+          <div class="p-8 text-center text-xs text-[#86868b]">Selecione uma caixa para sincronizar...</div>
+        </div>
+      </aside>
+
+      <!-- Coluna Direita: Leitor de E-mail + Resposta SMTP -->
+      <section class="hidden md:flex flex-1 flex-col min-w-0 bg-white">
+        <div id="webmail-empty" class="flex-1 flex flex-col items-center justify-center p-8 text-center bg-[#f5f5f7]">
+          <div class="w-16 h-16 rounded-2xl bg-white border border-[#e5e5ea] flex items-center justify-center mb-4 shadow-sm">
+            <i data-feather="mail" class="w-8 h-8 text-[#0071e3]"></i>
+          </div>
+          <h3 class="text-sm font-bold text-[#1d1d1f]">Webmail Corporativo VitaCare</h3>
+          <p class="text-xs text-[#86868b] mt-1 max-w-sm">Selecione uma mensagem na lista à esquerda para ler, baixar anexos, abrir demanda no Kanban ou responder diretamente via SMTP.</p>
+        </div>
+
+        <div id="webmail-leitor" class="hidden flex-1 flex flex-col min-h-0">
+          <!-- Cabeçalho do E-mail -->
+          <div class="px-6 py-4 border-b border-[#e5e5ea] bg-[#fbfbfd] space-y-2 shrink-0">
+            <div class="flex items-start justify-between gap-3">
+              <h3 id="webmail-read-assunto" class="text-base font-bold text-[#1d1d1f] leading-snug"></h3>
+              <button type="button" onclick="criarDemandaDoEmailAtual()"
+                class="px-3 py-1.5 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 text-xs font-semibold shrink-0 transition">
+                + Criar Demanda Kanban
+              </button>
+            </div>
+            <div class="text-xs text-[#6e6e73] space-y-0.5">
+              <div><b>De:</b> <span id="webmail-read-de"></span> · <span id="webmail-read-data" class="text-[#86868b]"></span></div>
+              <div><b>Para:</b> <span id="webmail-read-para"></span></div>
+            </div>
+            <div id="webmail-read-anexos" class="hidden flex flex-wrap gap-2 pt-1"></div>
+          </div>
+
+          <!-- Corpo do E-mail (Sandbox segura) -->
+          <div class="flex-1 min-h-0 overflow-y-auto bg-white">
+            <iframe id="webmail-read-iframe" sandbox="" class="w-full h-full min-h-[260px] border-0 hidden"></iframe>
+            <pre id="webmail-read-text" class="p-6 text-xs text-[#1d1d1f] whitespace-pre-wrap font-sans leading-relaxed hidden"></pre>
+          </div>
+
+          <!-- Resposta Rápida via SMTP -->
+          <form onsubmit="enviarRespostaWebmail(event)" class="p-4 border-t border-[#e5e5ea] bg-[#fbfbfd] space-y-2 shrink-0">
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              <input id="webmail-reply-para" type="text" required placeholder="Responder para..."
+                class="px-3 py-1.5 rounded-xl border border-[#d2d2d7] bg-white text-xs text-[#1d1d1f]">
+              <input id="webmail-reply-cc" type="text" placeholder="Cc (opcional, separado por vírgula)"
+                class="px-3 py-1.5 rounded-xl border border-[#d2d2d7] bg-white text-xs text-[#1d1d1f]">
+            </div>
+            <textarea id="webmail-reply-texto" rows="3" required placeholder="Escreva sua resposta (será enviada via SMTP e sincronizada com o Outlook)..."
+              class="w-full px-3 py-2 rounded-xl border border-[#d2d2d7] bg-white text-xs text-[#1d1d1f] focus:outline-none focus:border-[#0071e3]"></textarea>
+            <div class="flex items-center justify-between">
+              <span class="text-[11px] text-[#86868b]">Sincroniza automaticamente na pasta Enviados e atualiza o SLA.</span>
+              <button id="webmail-reply-btn" type="submit"
+                class="px-4 py-2 rounded-xl bg-[#0071e3] hover:bg-[#0077ed] text-white text-xs font-semibold shadow-xs transition">
+                Enviar Resposta
+              </button>
+            </div>
+          </form>
+        </div>
+      </section>
+    </main>
+
+      </div>
+    </div>
 
   </div>
 
     <!-- ========================================================================= -->
-  <!-- 5. MODAL: TRANSFERIR SETOR DA CONVERSA (APPLE SHEET HIG) -->
+  <!-- 5. MODAL: TRANSFERIR SETOR DA CONVERSA COM HISTÓRICO SELETIVO (APPLE SHEET HIG) -->
   <!-- ========================================================================= -->
   <div id="modal-transferir" class="fixed inset-0 z-50 bg-black/20 backdrop-blur-md flex items-center justify-center p-4 sm:p-6 hidden transition-all">
-    <div class="w-full max-w-md bg-white border border-black/[0.08] rounded-[24px] shadow-[0_24px_70px_rgba(0,0,0,0.18)] flex flex-col overflow-hidden">
+    <div class="w-full max-w-xl max-h-[90vh] bg-white border border-black/[0.08] rounded-[24px] shadow-[0_24px_70px_rgba(0,0,0,0.18)] flex flex-col overflow-hidden">
       
       <!-- Cabeçalho Apple Toolbar -->
       <div class="px-6 py-4 border-b border-[#e5e5ea]/80 bg-[#fbfbfd]/90 backdrop-blur-md flex items-center justify-between shrink-0">
@@ -926,8 +1494,8 @@
             <i data-feather="repeat" class="w-4 h-4"></i>
           </div>
           <div>
-            <h3 class="text-sm font-bold text-[#1d1d1f] tracking-tight">Transferir Fila</h3>
-            <p class="text-[11px] text-[#86868b]">Encaminhar conversa para outro setor</p>
+            <h3 class="text-sm font-bold text-[#1d1d1f] tracking-tight">Transferir Fila & Contexto</h3>
+            <p class="text-[11px] text-[#86868b]">Defina o setor de destino e quais trechos do histórico liberar</p>
           </div>
         </div>
         <button onclick="fecharModalTransferir()" title="Fechar (Esc)"
@@ -936,7 +1504,7 @@
         </button>
       </div>
 
-      <form id="form-transferir" class="p-6 space-y-4">
+      <form id="form-transferir" class="p-6 space-y-4 overflow-y-auto">
         <div>
           <label class="block text-[11px] font-semibold text-[#86868b] uppercase tracking-wider mb-1.5">
             Novo Setor de Destino
@@ -954,12 +1522,73 @@
           </div>
         </div>
 
+        <div>
+          <label class="block text-[11px] font-semibold text-[#86868b] uppercase tracking-wider mb-2">
+            Visibilidade do Histórico para o Destino
+          </label>
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
+            <label class="cursor-pointer">
+              <input type="radio" name="modo-historico" value="seletivo" checked onchange="atualizarModoTransferencia()" class="peer sr-only">
+              <div class="p-3 rounded-xl border border-[#e5e5ea] bg-[#fbfbfd] peer-checked:border-[#0071e3] peer-checked:bg-blue-50/50 peer-checked:ring-2 peer-checked:ring-blue-500/15 transition-all">
+                <p class="text-xs font-bold text-[#1d1d1f]">Trechos Selecionados</p>
+                <p class="text-[10px] text-[#86868b] mt-0.5 leading-snug">Escolher mensagens específicas</p>
+              </div>
+            </label>
+            <label class="cursor-pointer">
+              <input type="radio" name="modo-historico" value="nenhum" onchange="atualizarModoTransferencia()" class="peer sr-only">
+              <div class="p-3 rounded-xl border border-[#e5e5ea] bg-[#fbfbfd] peer-checked:border-[#0071e3] peer-checked:bg-blue-50/50 peer-checked:ring-2 peer-checked:ring-blue-500/15 transition-all">
+                <p class="text-xs font-bold text-[#1d1d1f]">Só Resumo Interno</p>
+                <p class="text-[10px] text-[#86868b] mt-0.5 leading-snug">Oculta histórico anterior</p>
+              </div>
+            </label>
+            <label class="cursor-pointer">
+              <input type="radio" name="modo-historico" value="completo" onchange="atualizarModoTransferencia()" class="peer sr-only">
+              <div class="p-3 rounded-xl border border-[#e5e5ea] bg-[#fbfbfd] peer-checked:border-[#0071e3] peer-checked:bg-blue-50/50 peer-checked:ring-2 peer-checked:ring-blue-500/15 transition-all">
+                <p class="text-xs font-bold text-[#1d1d1f]">Histórico Total</p>
+                <p class="text-[10px] text-[#86868b] mt-0.5 leading-snug">Libera toda a conversa</p>
+              </div>
+            </label>
+          </div>
+        </div>
+
+        <div id="box-selecao-mensagens" class="space-y-2">
+          <div class="flex items-center justify-between gap-2">
+            <span id="contador-msgs-transfer" class="text-[11px] font-semibold text-[#1d1d1f]">0 mensagens selecionadas</span>
+            <div class="flex items-center gap-1.5">
+              <button type="button" onclick="selecionarMensagensTransfer('ultimas5')"
+                class="px-2.5 py-1 text-[10px] font-semibold text-[#0071e3] bg-blue-50 hover:bg-blue-100/80 rounded-lg transition">
+                Últimas 5
+              </button>
+              <button type="button" onclick="selecionarMensagensTransfer('todas')"
+                class="px-2.5 py-1 text-[10px] font-semibold text-[#1d1d1f] bg-[#f5f5f7] hover:bg-[#e5e5ea] rounded-lg transition">
+                Todas
+              </button>
+              <button type="button" onclick="selecionarMensagensTransfer('nenhuma')"
+                class="px-2.5 py-1 text-[10px] font-semibold text-[#86868b] bg-[#f5f5f7] hover:bg-[#e5e5ea] rounded-lg transition">
+                Limpar
+              </button>
+            </div>
+          </div>
+          <div id="lista-mensagens-transfer"
+            class="max-h-48 overflow-y-auto rounded-xl border border-[#e5e5ea] bg-[#f5f5f7]/60 divide-y divide-[#e5e5ea]/70">
+          </div>
+        </div>
+
+        <div>
+          <label class="block text-[11px] font-semibold text-[#86868b] uppercase tracking-wider mb-1.5">
+            Nota Interna de Passagem <span class="normal-case font-normal">(nunca enviada ao cliente)</span>
+          </label>
+          <textarea id="input-nota-transfer" rows="2" maxlength="2000"
+            placeholder="Ex.: Cliente fechou ASO admissional para 3 colaboradores — prosseguir com agendamento."
+            class="w-full px-3.5 py-2.5 bg-[#f5f5f7] focus:bg-white border border-[#e5e5ea] focus:border-[#0071e3] rounded-xl text-xs text-[#1d1d1f] placeholder-[#86868b] focus:ring-4 focus:ring-blue-500/10 focus:outline-none transition-all resize-none"></textarea>
+        </div>
+
         <div class="flex items-center justify-end gap-2 pt-3 border-t border-[#f2f2f7]">
           <button type="button" onclick="fecharModalTransferir()"
             class="px-4 py-2 text-xs font-semibold text-[#86868b] hover:text-[#1d1d1f] hover:bg-[#ebebed] rounded-xl transition">
             Cancelar
           </button>
-          <button type="submit"
+          <button type="submit" id="btn-confirmar-transfer"
             class="px-5 py-2 bg-[#0071e3] hover:bg-[#0077ed] text-white text-xs font-semibold rounded-xl shadow-[0_1px_2px_rgba(0,113,227,0.3)] transition-all active:scale-[0.98] flex items-center gap-1.5">
             <i data-feather="corner-up-right" class="w-3.5 h-3.5"></i>
             <span>Confirmar Transferência</span>
@@ -1842,19 +2471,29 @@
         <!-- Título e Subtítulo -->
         <div class="min-w-0">
           <div class="flex items-center gap-2 flex-wrap">
-            <h2 id="detalhe-empresa-nome" class="text-sm sm:text-base md:text-lg font-bold text-[#1d1d1f] tracking-tight truncate leading-tight">Nome da Empresa</h2>
+            <h2 id="cliente-detalhe-empresa-nome" class="text-sm sm:text-base md:text-lg font-bold text-[#1d1d1f] tracking-tight truncate leading-tight">Nome da Empresa</h2>
             <span id="detalhe-empresa-status-badge" class="text-[10px] font-bold px-2 py-0.5 rounded-full border bg-emerald-50 text-emerald-700 border-emerald-200/60">ATIVO</span>
           </div>
-          <p id="detalhe-empresa-cnpj" class="text-[11px] text-[#86868b] mt-0.5 font-mono truncate">00.000.000/0001-00</p>
+          <p id="cliente-detalhe-empresa-cnpj" class="text-[11px] text-[#86868b] mt-0.5 font-mono truncate">00.000.000/0001-00</p>
         </div>
       </div>
 
       <!-- Ações Direitas -->
       <div class="flex items-center gap-2 shrink-0">
+        <button onclick="abrirModalEditarEmpresa()" title="Editar dados cadastrais da empresa"
+          class="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#ebebed] hover:bg-[#e0e0e6] text-[#1d1d1f] text-xs font-semibold border border-[#e5e5ea] shadow-2xs transition active:scale-95">
+          <i data-feather="edit-3" class="w-3.5 h-3.5 text-[#0071e3]"></i>
+          <span class="hidden sm:inline">Editar Dados</span>
+        </button>
         <button onclick="abrirModalGerarAcessoRH()" title="Liberar ou redefinir senha do Portal do Cliente"
           class="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-blue-50 hover:bg-blue-100 text-[#0071e3] text-xs font-semibold border border-blue-200/60 shadow-2xs transition active:scale-95">
           <i data-feather="key" class="w-3.5 h-3.5"></i>
           <span class="hidden sm:inline">Liberar Acesso Portal RH</span>
+        </button>
+        <button onclick="abrirPortalComoEmpresa()" title="Abrir Portal do Cliente desta empresa diretamente em nova aba"
+          class="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-700 text-xs font-semibold border border-emerald-200/60 shadow-2xs transition active:scale-95">
+          <i data-feather="external-link" class="w-3.5 h-3.5"></i>
+          <span class="hidden sm:inline">🌐 Abrir Portal</span>
         </button>
         <button onclick="fecharModalClienteDetalhes()" title="Fechar Tela Cheia (Esc)"
           class="w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-[#ebebed] hover:bg-[#e0e0e6] text-[#86868b] hover:text-[#1d1d1f] flex items-center justify-center transition-all active:scale-95 shadow-2xs">
@@ -1976,9 +2615,25 @@
 
         <!-- ABA 2: CALENDÁRIO & PRAZOS -->
         <div id="cliente-aba-calendario" class="space-y-4 hidden">
-          <div class="p-4 bg-blue-50/70 border border-blue-200/70 rounded-2xl flex items-center gap-3 text-xs text-[#0071e3] shadow-2xs">
-            <i data-feather="info" class="w-4 h-4 shrink-0"></i>
-            <span>Linha do tempo consolidada de renovações de documentos e exames periódicos programados por ordem de vencimento.</span>
+          <div class="bg-white border border-[#e5e5ea] rounded-2xl p-4 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div>
+              <h3 class="text-xs sm:text-sm font-bold text-[#1d1d1f]">Calendário &amp; Prazos da Empresa</h3>
+              <p class="text-[11px] text-[#86868b]">Vencimentos automáticos (PGR/PCMSO e ASOs) + eventos agendados (vistorias, treinamentos, reuniões).</p>
+            </div>
+            <div class="flex items-center gap-2 shrink-0">
+              <select id="filtro-calendario-tipo" onchange="filtrarCalendarioDetalhe()"
+                class="bg-[#fbfbfd] border border-[#e5e5ea] rounded-xl px-3 py-1.5 text-xs font-medium text-[#1d1d1f] focus:outline-none focus:ring-2 focus:ring-[#0071e3]">
+                <option value="todos">Todos os itens</option>
+                <option value="manual">Somente Eventos</option>
+                <option value="automatico">Somente Automáticos</option>
+                <option value="concluido">Concluídos</option>
+              </select>
+              <button onclick="abrirModalEventoCalendario()"
+                class="h-8 px-3.5 bg-[#0071e3] hover:bg-[#0077ed] text-white text-xs font-semibold rounded-xl shadow-xs transition flex items-center gap-1.5 active:scale-95">
+                <i data-feather="plus" class="w-3.5 h-3.5"></i>
+                <span>Novo Evento</span>
+              </button>
+            </div>
           </div>
           <div id="detalhe-cliente-timeline" class="space-y-3">
             <!-- Injetado dinamicamente -->
@@ -1992,12 +2647,25 @@
               <h3 class="text-xs sm:text-sm font-bold text-[#1d1d1f]">Quadro de Colaboradores & Atestados de Saúde Ocupacional</h3>
               <p class="text-[11px] text-[#86868b]"><span id="detalhe-cliente-total-colab" class="font-bold text-[#0071e3]">0</span> colaboradores vinculados</p>
             </div>
-            <!-- Campo de Busca de Colaborador -->
-            <div class="relative w-full sm:w-72">
-              <i data-feather="search" class="w-3.5 h-3.5 text-[#86868b] absolute left-3 top-1/2 -translate-y-1/2"></i>
-              <input type="text" id="busca-colaborador-detalhe" oninput="filtrarColaboradoresDetalhe()"
-                placeholder="Buscar por colaborador ou cargo..."
-                class="w-full bg-[#fbfbfd] border border-[#e5e5ea] rounded-xl pl-8 pr-3 py-1.5 text-xs text-[#1d1d1f] placeholder:text-[#86868b] focus:outline-none focus:ring-2 focus:ring-[#0071e3]">
+            <!-- Busca + Ações CRUD Colaborador -->
+            <div class="flex flex-wrap items-center gap-2 w-full sm:w-auto">
+              <div class="relative flex-1 sm:w-60">
+                <i data-feather="search" class="w-3.5 h-3.5 text-[#86868b] absolute left-3 top-1/2 -translate-y-1/2"></i>
+                <input type="text" id="busca-colaborador-detalhe" oninput="filtrarColaboradoresDetalhe()"
+                  placeholder="Buscar por colaborador ou cargo..."
+                  class="w-full bg-[#fbfbfd] border border-[#e5e5ea] rounded-xl pl-8 pr-3 py-1.5 text-xs text-[#1d1d1f] placeholder:text-[#86868b] focus:outline-none focus:ring-2 focus:ring-[#0071e3]">
+              </div>
+              <input type="file" id="input-csv-colaboradores" accept=".csv,.txt" class="hidden" onchange="importarCSVColaboradores(event)">
+              <button onclick="document.getElementById('input-csv-colaboradores').click()" title="Importar colaboradores via CSV (nome;cpf;cargo;setor)"
+                class="h-8 px-3 bg-[#ebebed] hover:bg-[#e0e0e6] text-[#1d1d1f] text-xs font-semibold rounded-xl border border-[#e5e5ea] transition flex items-center gap-1.5 active:scale-95 shrink-0">
+                <i data-feather="upload" class="w-3.5 h-3.5 text-[#0071e3]"></i>
+                <span class="hidden md:inline">Importar CSV</span>
+              </button>
+              <button onclick="abrirModalColaborador()"
+                class="h-8 px-3.5 bg-[#0071e3] hover:bg-[#0077ed] text-white text-xs font-semibold rounded-xl shadow-xs transition flex items-center gap-1.5 active:scale-95 shrink-0">
+                <i data-feather="user-plus" class="w-3.5 h-3.5"></i>
+                <span>Novo Colaborador</span>
+              </button>
             </div>
           </div>
 
@@ -2013,6 +2681,7 @@
                     <th class="px-4 py-3">Tipo Último ASO</th>
                     <th class="px-4 py-3">Data ASO</th>
                     <th class="px-4 py-3 text-center">Aptidão</th>
+                    <th class="px-4 py-3 text-right">Ações</th>
                   </tr>
                 </thead>
                 <tbody id="detalhe-cliente-tabela-colaboradores" class="divide-y divide-[#f2f2f7]">
@@ -2105,7 +2774,323 @@
     </div>
   </div>
 
-  <script src="js/app.js?v=20261105_1605"></script>
+  
+  <!-- ========================================================================= -->
+  <!-- MODAL: EDITAR DADOS DA EMPRESA CLIENTE (APPLE HIG) -->
+  <!-- ========================================================================= -->
+  <div id="modal-editar-empresa" class="fixed inset-0 z-[60] bg-black/25 backdrop-blur-md flex items-center justify-center p-4 hidden"
+    onclick="if(event.target === this) fecharModalEditarEmpresa()">
+    <div class="w-full max-w-2xl bg-white border border-black/[0.08] rounded-[24px] shadow-[0_24px_70px_rgba(0,0,0,0.18)] flex flex-col max-h-[90vh] overflow-hidden">
+      <div class="px-6 py-4 border-b border-[#e5e5ea]/80 bg-[#fbfbfd]/90 flex items-center justify-between shrink-0">
+        <div class="flex items-center gap-2.5">
+          <div class="w-8 h-8 rounded-xl bg-blue-50 text-[#0071e3] border border-blue-200/60 flex items-center justify-center">
+            <i data-feather="edit-3" class="w-4 h-4"></i>
+          </div>
+          <div>
+            <h3 class="text-sm font-bold text-[#1d1d1f] tracking-tight">Editar Dados da Empresa</h3>
+            <p class="text-[11px] text-[#86868b]">Atualize informações cadastrais, contato, e-mail e classificação NR-04</p>
+          </div>
+        </div>
+        <button type="button" onclick="fecharModalEditarEmpresa()" class="w-8 h-8 rounded-full bg-[#ebebed] hover:bg-[#e0e0e6] text-[#86868b] hover:text-[#1d1d1f] flex items-center justify-center transition">
+          <i data-feather="x" class="w-4 h-4"></i>
+        </button>
+      </div>
+      <form id="form-editar-empresa" onsubmit="salvarEdicaoEmpresa(event)" class="p-6 space-y-4 overflow-y-auto">
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div class="sm:col-span-2">
+            <label class="block text-[11px] font-semibold text-[#86868b] uppercase tracking-wider mb-1">Razão Social *</label>
+            <input type="text" id="edit-emp-razao" required class="w-full px-3.5 py-2 bg-[#fbfbfd] border border-[#e5e5ea] rounded-xl text-xs text-[#1d1d1f] focus:outline-none focus:ring-2 focus:ring-[#0071e3] focus:bg-white">
+          </div>
+          <div>
+            <label class="block text-[11px] font-semibold text-[#86868b] uppercase tracking-wider mb-1">Nome Fantasia</label>
+            <input type="text" id="edit-emp-fantasia" class="w-full px-3.5 py-2 bg-[#fbfbfd] border border-[#e5e5ea] rounded-xl text-xs text-[#1d1d1f] focus:outline-none focus:ring-2 focus:ring-[#0071e3] focus:bg-white">
+          </div>
+          <div>
+            <label class="block text-[11px] font-semibold text-[#86868b] uppercase tracking-wider mb-1">CNPJ *</label>
+            <input type="text" id="edit-emp-cnpj" required class="w-full px-3.5 py-2 bg-[#fbfbfd] border border-[#e5e5ea] rounded-xl text-xs font-mono text-[#1d1d1f] focus:outline-none focus:ring-2 focus:ring-[#0071e3] focus:bg-white">
+          </div>
+          <div>
+            <label class="block text-[11px] font-semibold text-[#86868b] uppercase tracking-wider mb-1">Telefone / WhatsApp</label>
+            <input type="text" id="edit-emp-telefone" placeholder="(11) 99999-9999" class="w-full px-3.5 py-2 bg-[#fbfbfd] border border-[#e5e5ea] rounded-xl text-xs text-[#1d1d1f] focus:outline-none focus:ring-2 focus:ring-[#0071e3] focus:bg-white">
+          </div>
+          <div>
+            <label class="block text-[11px] font-semibold text-[#86868b] uppercase tracking-wider mb-1">E-mail de Contato</label>
+            <input type="email" id="edit-emp-email" placeholder="rh@empresa.com.br" class="w-full px-3.5 py-2 bg-[#fbfbfd] border border-[#e5e5ea] rounded-xl text-xs text-[#1d1d1f] focus:outline-none focus:ring-2 focus:ring-[#0071e3] focus:bg-white">
+          </div>
+          <div>
+            <label class="block text-[11px] font-semibold text-[#86868b] uppercase tracking-wider mb-1">Responsável RH / Contato</label>
+            <input type="text" id="edit-emp-responsavel" placeholder="Nome do responsável" class="w-full px-3.5 py-2 bg-[#fbfbfd] border border-[#e5e5ea] rounded-xl text-xs text-[#1d1d1f] focus:outline-none focus:ring-2 focus:ring-[#0071e3] focus:bg-white">
+          </div>
+          <div class="grid grid-cols-2 gap-3">
+            <div>
+              <label class="block text-[11px] font-semibold text-[#86868b] uppercase tracking-wider mb-1">Grau de Risco</label>
+              <select id="edit-emp-grau-risco" class="w-full px-3 py-2 bg-[#fbfbfd] border border-[#e5e5ea] rounded-xl text-xs text-[#1d1d1f] focus:outline-none focus:ring-2 focus:ring-[#0071e3]">
+                <option value="1">Grau 1</option>
+                <option value="2">Grau 2</option>
+                <option value="3">Grau 3</option>
+                <option value="4">Grau 4</option>
+              </select>
+            </div>
+            <div>
+              <label class="block text-[11px] font-semibold text-[#86868b] uppercase tracking-wider mb-1">Status</label>
+              <select id="edit-emp-status" class="w-full px-3 py-2 bg-[#fbfbfd] border border-[#e5e5ea] rounded-xl text-xs text-[#1d1d1f] focus:outline-none focus:ring-2 focus:ring-[#0071e3]">
+                <option value="ativo">Ativo</option>
+                <option value="pendente">Pendente</option>
+                <option value="inativo">Inativo</option>
+                <option value="bloqueado">Bloqueado</option>
+              </select>
+            </div>
+          </div>
+          <div class="sm:col-span-2">
+            <label class="block text-[11px] font-semibold text-[#86868b] uppercase tracking-wider mb-1">Observações Internas</label>
+            <textarea id="edit-emp-observacoes" rows="3" placeholder="Anotações comerciais, técnicas ou particularidades da empresa..." class="w-full px-3.5 py-2 bg-[#fbfbfd] border border-[#e5e5ea] rounded-xl text-xs text-[#1d1d1f] focus:outline-none focus:ring-2 focus:ring-[#0071e3] focus:bg-white"></textarea>
+          </div>
+        </div>
+        <div id="edit-emp-erro" class="hidden text-xs text-rose-600 bg-rose-50 border border-rose-200 rounded-xl p-3"></div>
+        <div class="flex items-center justify-end gap-2 pt-2 border-t border-[#e5e5ea]">
+          <button type="button" onclick="fecharModalEditarEmpresa()" class="px-4 py-2 rounded-xl bg-[#ebebed] hover:bg-[#e0e0e6] text-xs font-semibold text-[#1d1d1f] transition">Cancelar</button>
+          <button type="submit" id="btn-salvar-edit-empresa" class="px-5 py-2 rounded-xl bg-[#0071e3] hover:bg-[#0077ed] text-white text-xs font-semibold shadow-xs transition">Salvar Alterações</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- ========================================================================= -->
+  <!-- MODAL: CADASTRAR / EDITAR COLABORADOR (ASO) -->
+  <!-- ========================================================================= -->
+  <div id="modal-colaborador" class="fixed inset-0 z-[60] bg-black/25 backdrop-blur-md flex items-center justify-center p-4 hidden"
+    onclick="if(event.target === this) fecharModalColaborador()">
+    <div class="w-full max-w-2xl bg-white border border-black/[0.08] rounded-[24px] shadow-[0_24px_70px_rgba(0,0,0,0.18)] flex flex-col max-h-[90vh] overflow-hidden">
+      <div class="px-6 py-4 border-b border-[#e5e5ea]/80 bg-[#fbfbfd]/90 flex items-center justify-between shrink-0">
+        <div class="flex items-center gap-2.5">
+          <div class="w-8 h-8 rounded-xl bg-blue-50 text-[#0071e3] border border-blue-200/60 flex items-center justify-center">
+            <i data-feather="user-plus" class="w-4 h-4"></i>
+          </div>
+          <div>
+            <h3 id="modal-colab-titulo" class="text-sm font-bold text-[#1d1d1f] tracking-tight">Novo Colaborador</h3>
+            <p class="text-[11px] text-[#86868b]">Cadastro de colaborador e acompanhamento de ASO ocupacional</p>
+          </div>
+        </div>
+        <button type="button" onclick="fecharModalColaborador()" class="w-8 h-8 rounded-full bg-[#ebebed] hover:bg-[#e0e0e6] text-[#86868b] hover:text-[#1d1d1f] flex items-center justify-center transition">
+          <i data-feather="x" class="w-4 h-4"></i>
+        </button>
+      </div>
+      <form id="form-colaborador" onsubmit="salvarColaborador(event)" class="p-6 space-y-4 overflow-y-auto">
+        <input type="hidden" id="colab-id">
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div class="sm:col-span-2">
+            <label class="block text-[11px] font-semibold text-[#86868b] uppercase tracking-wider mb-1">Nome Completo *</label>
+            <input type="text" id="colab-nome" required placeholder="Ex: Maria Silva Santos" class="w-full px-3.5 py-2 bg-[#fbfbfd] border border-[#e5e5ea] rounded-xl text-xs text-[#1d1d1f] focus:outline-none focus:ring-2 focus:ring-[#0071e3] focus:bg-white">
+          </div>
+          <div>
+            <label class="block text-[11px] font-semibold text-[#86868b] uppercase tracking-wider mb-1">CPF</label>
+            <input type="text" id="colab-cpf" placeholder="000.000.000-00" class="w-full px-3.5 py-2 bg-[#fbfbfd] border border-[#e5e5ea] rounded-xl text-xs font-mono text-[#1d1d1f] focus:outline-none focus:ring-2 focus:ring-[#0071e3] focus:bg-white">
+          </div>
+          <div>
+            <label class="block text-[11px] font-semibold text-[#86868b] uppercase tracking-wider mb-1">Matrícula</label>
+            <input type="text" id="colab-matricula" placeholder="Opcional" class="w-full px-3.5 py-2 bg-[#fbfbfd] border border-[#e5e5ea] rounded-xl text-xs text-[#1d1d1f] focus:outline-none focus:ring-2 focus:ring-[#0071e3] focus:bg-white">
+          </div>
+          <div>
+            <label class="block text-[11px] font-semibold text-[#86868b] uppercase tracking-wider mb-1">Cargo / Função</label>
+            <input type="text" id="colab-cargo" placeholder="Ex: Auxiliar Administrativo" class="w-full px-3.5 py-2 bg-[#fbfbfd] border border-[#e5e5ea] rounded-xl text-xs text-[#1d1d1f] focus:outline-none focus:ring-2 focus:ring-[#0071e3] focus:bg-white">
+          </div>
+          <div>
+            <label class="block text-[11px] font-semibold text-[#86868b] uppercase tracking-wider mb-1">Setor</label>
+            <input type="text" id="colab-setor" placeholder="Ex: Administrativo / Operacional" class="w-full px-3.5 py-2 bg-[#fbfbfd] border border-[#e5e5ea] rounded-xl text-xs text-[#1d1d1f] focus:outline-none focus:ring-2 focus:ring-[#0071e3] focus:bg-white">
+          </div>
+          <div>
+            <label class="block text-[11px] font-semibold text-[#86868b] uppercase tracking-wider mb-1">Data de Admissão</label>
+            <input type="date" id="colab-admissao" class="w-full px-3.5 py-2 bg-[#fbfbfd] border border-[#e5e5ea] rounded-xl text-xs text-[#1d1d1f] focus:outline-none focus:ring-2 focus:ring-[#0071e3] focus:bg-white">
+          </div>
+          <div>
+            <label class="block text-[11px] font-semibold text-[#86868b] uppercase tracking-wider mb-1">Telefone</label>
+            <input type="text" id="colab-telefone" placeholder="(11) 99999-9999" class="w-full px-3.5 py-2 bg-[#fbfbfd] border border-[#e5e5ea] rounded-xl text-xs text-[#1d1d1f] focus:outline-none focus:ring-2 focus:ring-[#0071e3] focus:bg-white">
+          </div>
+          <div>
+            <label class="block text-[11px] font-semibold text-[#86868b] uppercase tracking-wider mb-1">Tipo Último ASO</label>
+            <select id="colab-tipo-aso" class="w-full px-3 py-2 bg-[#fbfbfd] border border-[#e5e5ea] rounded-xl text-xs text-[#1d1d1f] focus:outline-none focus:ring-2 focus:ring-[#0071e3]">
+              <option value="Admissional">Admissional</option>
+              <option value="Periódico" selected>Periódico</option>
+              <option value="Retorno ao Trabalho">Retorno ao Trabalho</option>
+              <option value="Mudança de Riscos">Mudança de Riscos</option>
+              <option value="Demissional">Demissional</option>
+            </select>
+          </div>
+          <div>
+            <label class="block text-[11px] font-semibold text-[#86868b] uppercase tracking-wider mb-1">Aptidão</label>
+            <select id="colab-aptidao" class="w-full px-3 py-2 bg-[#fbfbfd] border border-[#e5e5ea] rounded-xl text-xs text-[#1d1d1f] focus:outline-none focus:ring-2 focus:ring-[#0071e3]">
+              <option value="Apto">Apto</option>
+              <option value="Apto com Restrições">Apto com Restrições</option>
+              <option value="Inapto">Inapto</option>
+              <option value="Pendente">Pendente</option>
+            </select>
+          </div>
+          <div>
+            <label class="block text-[11px] font-semibold text-[#86868b] uppercase tracking-wider mb-1">Data Último ASO</label>
+            <input type="date" id="colab-data-aso" class="w-full px-3.5 py-2 bg-[#fbfbfd] border border-[#e5e5ea] rounded-xl text-xs text-[#1d1d1f] focus:outline-none focus:ring-2 focus:ring-[#0071e3] focus:bg-white">
+          </div>
+          <div>
+            <label class="block text-[11px] font-semibold text-[#86868b] uppercase tracking-wider mb-1">Próximo Periódico</label>
+            <input type="date" id="colab-proximo-periodico" class="w-full px-3.5 py-2 bg-[#fbfbfd] border border-[#e5e5ea] rounded-xl text-xs text-[#1d1d1f] focus:outline-none focus:ring-2 focus:ring-[#0071e3] focus:bg-white">
+          </div>
+        </div>
+        <div id="colab-erro" class="hidden text-xs text-rose-600 bg-rose-50 border border-rose-200 rounded-xl p-3"></div>
+        <div class="flex items-center justify-end gap-2 pt-2 border-t border-[#e5e5ea]">
+          <button type="button" onclick="fecharModalColaborador()" class="px-4 py-2 rounded-xl bg-[#ebebed] hover:bg-[#e0e0e6] text-xs font-semibold text-[#1d1d1f] transition">Cancelar</button>
+          <button type="submit" id="btn-salvar-colab" class="px-5 py-2 rounded-xl bg-[#0071e3] hover:bg-[#0077ed] text-white text-xs font-semibold shadow-xs transition">Salvar Colaborador</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- ========================================================================= -->
+  <!-- MODAL: CADASTRAR / EDITAR EVENTO NO CALENDÁRIO -->
+  <!-- ========================================================================= -->
+  <div id="modal-evento-calendario" class="fixed inset-0 z-[60] bg-black/25 backdrop-blur-md flex items-center justify-center p-4 hidden"
+    onclick="if(event.target === this) fecharModalEventoCalendario()">
+    <div class="w-full max-w-lg bg-white border border-black/[0.08] rounded-[24px] shadow-[0_24px_70px_rgba(0,0,0,0.18)] flex flex-col max-h-[90vh] overflow-hidden">
+      <div class="px-6 py-4 border-b border-[#e5e5ea]/80 bg-[#fbfbfd]/90 flex items-center justify-between shrink-0">
+        <div class="flex items-center gap-2.5">
+          <div class="w-8 h-8 rounded-xl bg-blue-50 text-[#0071e3] border border-blue-200/60 flex items-center justify-center">
+            <i data-feather="calendar" class="w-4 h-4"></i>
+          </div>
+          <div>
+            <h3 id="modal-evento-titulo" class="text-sm font-bold text-[#1d1d1f] tracking-tight">Novo Evento no Calendário</h3>
+            <p class="text-[11px] text-[#86868b]">Agende vistorias, treinamentos, reuniões ou prazos da empresa</p>
+          </div>
+        </div>
+        <button type="button" onclick="fecharModalEventoCalendario()" class="w-8 h-8 rounded-full bg-[#ebebed] hover:bg-[#e0e0e6] text-[#86868b] hover:text-[#1d1d1f] flex items-center justify-center transition">
+          <i data-feather="x" class="w-4 h-4"></i>
+        </button>
+      </div>
+      <form id="form-evento-calendario" onsubmit="salvarEventoCalendario(event)" class="p-6 space-y-4 overflow-y-auto">
+        <input type="hidden" id="evento-id">
+        <div>
+          <label class="block text-[11px] font-semibold text-[#86868b] uppercase tracking-wider mb-1">Título do Evento *</label>
+          <input type="text" id="evento-titulo" required placeholder="Ex: Vistoria Técnica PGR / Treinamento NR-35" class="w-full px-3.5 py-2 bg-[#fbfbfd] border border-[#e5e5ea] rounded-xl text-xs text-[#1d1d1f] focus:outline-none focus:ring-2 focus:ring-[#0071e3] focus:bg-white">
+        </div>
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div>
+            <label class="block text-[11px] font-semibold text-[#86868b] uppercase tracking-wider mb-1">Tipo</label>
+            <select id="evento-tipo" class="w-full px-3 py-2 bg-[#fbfbfd] border border-[#e5e5ea] rounded-xl text-xs text-[#1d1d1f] focus:outline-none focus:ring-2 focus:ring-[#0071e3]">
+              <option value="vistoria">Vistoria Técnica</option>
+              <option value="treinamento">Treinamento NR</option>
+              <option value="reuniao">Reunião / Alinhamento</option>
+              <option value="renovacao">Renovação de Laudo</option>
+              <option value="exame">Agendamento de Exame</option>
+              <option value="outro">Outro</option>
+            </select>
+          </div>
+          <div>
+            <label class="block text-[11px] font-semibold text-[#86868b] uppercase tracking-wider mb-1">Status</label>
+            <select id="evento-status" class="w-full px-3 py-2 bg-[#fbfbfd] border border-[#e5e5ea] rounded-xl text-xs text-[#1d1d1f] focus:outline-none focus:ring-2 focus:ring-[#0071e3]">
+              <option value="previsto">Previsto</option>
+              <option value="concluido">Concluído</option>
+              <option value="cancelado">Cancelado</option>
+            </select>
+          </div>
+          <div>
+            <label class="block text-[11px] font-semibold text-[#86868b] uppercase tracking-wider mb-1">Data *</label>
+            <input type="date" id="evento-data" required class="w-full px-3.5 py-2 bg-[#fbfbfd] border border-[#e5e5ea] rounded-xl text-xs text-[#1d1d1f] focus:outline-none focus:ring-2 focus:ring-[#0071e3] focus:bg-white">
+          </div>
+          <div>
+            <label class="block text-[11px] font-semibold text-[#86868b] uppercase tracking-wider mb-1">Horário</label>
+            <input type="time" id="evento-hora" class="w-full px-3.5 py-2 bg-[#fbfbfd] border border-[#e5e5ea] rounded-xl text-xs text-[#1d1d1f] focus:outline-none focus:ring-2 focus:ring-[#0071e3] focus:bg-white">
+          </div>
+        </div>
+        <div>
+          <label class="block text-[11px] font-semibold text-[#86868b] uppercase tracking-wider mb-1">Responsável</label>
+          <input type="text" id="evento-responsavel" placeholder="Ex: Eng. SST / Comercial" class="w-full px-3.5 py-2 bg-[#fbfbfd] border border-[#e5e5ea] rounded-xl text-xs text-[#1d1d1f] focus:outline-none focus:ring-2 focus:ring-[#0071e3] focus:bg-white">
+        </div>
+        <div>
+          <label class="block text-[11px] font-semibold text-[#86868b] uppercase tracking-wider mb-1">Observações</label>
+          <textarea id="evento-observacoes" rows="3" placeholder="Detalhes, endereço da obra, pauta ou instruções..." class="w-full px-3.5 py-2 bg-[#fbfbfd] border border-[#e5e5ea] rounded-xl text-xs text-[#1d1d1f] focus:outline-none focus:ring-2 focus:ring-[#0071e3] focus:bg-white"></textarea>
+        </div>
+        <div id="evento-erro" class="hidden text-xs text-rose-600 bg-rose-50 border border-rose-200 rounded-xl p-3"></div>
+        <div class="flex items-center justify-end gap-2 pt-2 border-t border-[#e5e5ea]">
+          <button type="button" onclick="fecharModalEventoCalendario()" class="px-4 py-2 rounded-xl bg-[#ebebed] hover:bg-[#e0e0e6] text-xs font-semibold text-[#1d1d1f] transition">Cancelar</button>
+          <button type="submit" id="btn-salvar-evento" class="px-5 py-2 rounded-xl bg-[#0071e3] hover:bg-[#0077ed] text-white text-xs font-semibold shadow-xs transition">Salvar Evento</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL: ASSOCIAR OPERADORES À CAIXA POSTAL (APPLE SHEET HIG) -->
+  <div id="modal-associar-operadores-caixa" class="fixed inset-0 z-50 bg-black/20 backdrop-blur-md flex items-center justify-center p-4 hidden">
+    <div class="w-full max-w-lg bg-white border border-[#e5e5ea] rounded-3xl shadow-2xl overflow-hidden flex flex-col max-h-[85vh]">
+      <div class="px-5 py-4 border-b border-[#e5e5ea] bg-[#fbfbfd] flex items-center justify-between">
+        <div>
+          <h4 class="text-sm font-bold text-[#1d1d1f]">Associar Operadores à Caixa Postal</h4>
+          <p id="assoc-caixa-titulo" class="text-xs text-[#6e6e73] mt-0.5"></p>
+        </div>
+        <button type="button" onclick="fecharModalAssociarOperadores()" class="p-1.5 rounded-xl hover:bg-[#ebebed] text-[#86868b]">✕</button>
+      </div>
+      <div class="p-5 overflow-y-auto space-y-2" id="assoc-operadores-lista"></div>
+      <div class="px-5 py-3.5 border-t border-[#e5e5ea] bg-[#fbfbfd] flex items-center justify-between gap-2">
+        <span class="text-[11px] text-[#86868b]">★ Titular recebe demandas automáticas no Kanban</span>
+        <div class="flex items-center gap-2">
+          <button type="button" onclick="fecharModalAssociarOperadores()" class="px-3.5 py-2 rounded-xl bg-[#ebebed] text-xs font-semibold text-[#1d1d1f]">Cancelar</button>
+          <button type="button" onclick="salvarAssociacaoOperadoresCaixa()" class="px-4 py-2 rounded-xl bg-[#0071e3] hover:bg-[#0077ed] text-white text-xs font-semibold">Salvar Vínculos</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: ATUALIZAR SENHA IMAP DA CAIXA (AES-256) -->
+  <div id="modal-senha-caixa-imap" class="fixed inset-0 z-50 bg-black/20 backdrop-blur-md flex items-center justify-center p-4 hidden">
+    <form onsubmit="salvarSenhaCaixaImap(event)" class="w-full max-w-md bg-white border border-[#e5e5ea] rounded-3xl shadow-2xl overflow-hidden">
+      <div class="px-5 py-4 border-b border-[#e5e5ea] bg-[#fbfbfd] flex items-center justify-between">
+        <div>
+          <h4 class="text-sm font-bold text-[#1d1d1f]">Credencial IMAP/SMTP da Caixa</h4>
+          <p id="senha-caixa-email-lbl" class="text-xs text-[#0071e3] font-semibold mt-0.5"></p>
+        </div>
+        <button type="button" onclick="fecharModalSenhaCaixa()" class="p-1.5 rounded-xl hover:bg-[#ebebed] text-[#86868b]">✕</button>
+      </div>
+      <div class="p-5 space-y-3">
+        <div>
+          <label class="block text-xs font-semibold text-[#6e6e73] mb-1">Senha da Caixa Postal (criptografada AES-256 em repouso)</label>
+          <input id="senha-caixa-imap-input" type="password" required placeholder="Digite a senha do e-mail"
+            class="w-full px-3.5 py-2.5 rounded-xl border border-[#d2d2d7] bg-[#fbfbfd] text-xs text-[#1d1d1f] focus:outline-none focus:border-[#0071e3]">
+        </div>
+      </div>
+      <div class="px-5 py-3.5 border-t border-[#e5e5ea] bg-[#fbfbfd] flex justify-end gap-2">
+        <button type="button" onclick="fecharModalSenhaCaixa()" class="px-3.5 py-2 rounded-xl bg-[#ebebed] text-xs font-semibold text-[#1d1d1f]">Cancelar</button>
+        <button type="submit" class="px-4 py-2 rounded-xl bg-[#0071e3] hover:bg-[#0077ed] text-white text-xs font-semibold">Salvar Senha</button>
+      </div>
+    </form>
+  </div>
+
+  <!-- MODAL: NOVO E-MAIL (WEBMAIL SMTP) -->
+  <div id="modal-webmail-novo" class="fixed inset-0 z-50 bg-black/20 backdrop-blur-md flex items-center justify-center p-4 hidden">
+    <form onsubmit="enviarNovoEmailWebmail(event)" class="w-full max-w-xl bg-white border border-[#e5e5ea] rounded-3xl shadow-2xl overflow-hidden">
+      <div class="px-5 py-4 border-b border-[#e5e5ea] bg-[#fbfbfd] flex items-center justify-between">
+        <div>
+          <h4 class="text-sm font-bold text-[#1d1d1f]">Novo E-mail Corporativo</h4>
+          <p class="text-xs text-[#6e6e73] mt-0.5">Enviando de: <b id="novo-email-de-lbl" class="text-[#0071e3]"></b></p>
+        </div>
+        <button type="button" onclick="fecharModalNovoEmail()" class="p-1.5 rounded-xl hover:bg-[#ebebed] text-[#86868b]">✕</button>
+      </div>
+      <div class="p-5 space-y-3">
+        <input id="novo-email-para" type="text" required placeholder="Para (ex: cliente@empresa.com.br)"
+          class="w-full px-3.5 py-2 rounded-xl border border-[#d2d2d7] bg-[#fbfbfd] text-xs">
+        <input id="novo-email-cc" type="text" placeholder="Cc (opcional, separado por vírgula)"
+          class="w-full px-3.5 py-2 rounded-xl border border-[#d2d2d7] bg-[#fbfbfd] text-xs">
+        <input id="novo-email-assunto" type="text" required placeholder="Assunto"
+          class="w-full px-3.5 py-2 rounded-xl border border-[#d2d2d7] bg-[#fbfbfd] text-xs">
+        <textarea id="novo-email-corpo" rows="7" required placeholder="Escreva sua mensagem..."
+          class="w-full px-3.5 py-2 rounded-xl border border-[#d2d2d7] bg-[#fbfbfd] text-xs"></textarea>
+      </div>
+      <div class="px-5 py-3.5 border-t border-[#e5e5ea] bg-[#fbfbfd] flex justify-end gap-2">
+        <button type="button" onclick="fecharModalNovoEmail()" class="px-4 py-2 rounded-xl bg-[#ebebed] text-xs font-semibold text-[#1d1d1f]">Cancelar</button>
+        <button id="btn-enviar-novo-email" type="submit" class="px-5 py-2 rounded-xl bg-[#0071e3] hover:bg-[#0077ed] text-white text-xs font-semibold">Enviar E-mail</button>
+      </div>
+    </form>
+  </div>
+
+  <script src="js/app.js?v=20261126_1445"></script>
+  <script src="/vitacare/js/inspecoes.js?v=20261125_1410"></script>
+  <script src="js/outlook_sla.js?v=20261126_1215"></script>
+  <script src="js/webmail.js?v=20261126_1215"></script>
   <script>
     feather.replace();
   </script>

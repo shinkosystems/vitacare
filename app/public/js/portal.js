@@ -3,16 +3,26 @@
 // Lógica de Autenticação, Dashboard, Colaboradores, ASOs e Laudos
 // ==============================================================================
 
-const API_BASE = window.location.origin;
+const API_BASE = window.location.pathname.startsWith('/vitacare') ? '/vitacare' : '';
 let portalToken = localStorage.getItem('vitacare_portal_token') || null;
 let usuarioAtivo = null;
 let listaColaboradoresCache = [];
 let debounceBuscaTimeout = null;
 
 // Inicialização
-document.addEventListener('DOMContentLoaded', () => {
+document.addEventListener('DOMContentLoaded', async () => {
+  // Verifica se veio com token de impersonação via URL
+  const urlParams = new URLSearchParams(window.location.search);
+  const impToken = urlParams.get('impersonate_token');
+  if (impToken) {
+    portalToken = impToken;
+    localStorage.setItem('vitacare_portal_token', portalToken);
+    // Limpa o token da URL visual
+    window.history.replaceState({}, document.title, window.location.pathname);
+  }
+
   if (portalToken) {
-    validarSessaoPortal();
+    await validarSessaoPortal();
   } else {
     exibirLogin();
   }
@@ -114,10 +124,64 @@ function exibirApp() {
 
     const elUserEmail = document.getElementById('nav-usuario-email');
     if (elUserEmail) elUserEmail.textContent = usuarioAtivo.email || '';
+
+    // Se for operador admin/supervisor impersonando, exibe switcher rápido
+    const switcher = document.getElementById('portal-admin-switcher');
+    if (switcher) {
+      if (usuarioAtivo.role === 'admin' || usuarioAtivo.is_admin_impersonating) {
+        switcher.classList.remove('hidden');
+        switcher.classList.add('flex');
+        carregarSeletorEmpresasAdmin();
+      } else {
+        switcher.classList.add('hidden');
+        switcher.classList.remove('flex');
+      }
+    }
   }
 
   trocarAbaPortal('dashboard');
   if (window.feather) feather.replace();
+}
+
+async function carregarSeletorEmpresasAdmin() {
+  const select = document.getElementById('portal-admin-empresa-select');
+  if (!select) return;
+  try {
+    const res = await fetch(`${API_BASE}/api/portal/empresas-disponiveis`, {
+      headers: { 'Authorization': `Bearer ${portalToken}` }
+    });
+    if (!res.ok) return;
+    const empresas = await res.json();
+    const currentEmpId = usuarioAtivo && usuarioAtivo.empresa ? usuarioAtivo.empresa.id : null;
+    select.innerHTML = empresas.map(e => `
+      <option value="${e.id}" ${currentEmpId == e.id ? 'selected' : ''}>
+        ${escapeHTML(e.nome_fantasia || e.razao_social)}
+      </option>
+    `).join('');
+  } catch (err) {
+    console.warn('[Admin Switcher Error]:', err);
+  }
+}
+
+async function alternarEmpresaAdminPortal(empresaId) {
+  if (!empresaId) return;
+  try {
+    const res = await fetch(`${API_BASE}/api/portal/alternar-empresa`, {
+      method: 'POST',
+      headers: {
+        'Authorization': `Bearer ${portalToken}`,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({ empresa_id: empresaId })
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || 'Erro ao alternar empresa');
+    portalToken = data.token;
+    localStorage.setItem('vitacare_portal_token', portalToken);
+    await validarSessaoPortal();
+  } catch (err) {
+    alert('Erro ao alternar empresa: ' + err.message);
+  }
 }
 
 // ------------------------------------------------------------------------------
@@ -583,18 +647,167 @@ function solicitarExameParaColaborador(id) {
   }, 200);
 }
 
+let slotSelecionadoAtual = null;
+
+function aoMudarTipoExame(tipo) {
+  const checkJejum = document.getElementById('check-jejum');
+  if (['Admissional', 'Periodico'].includes(tipo)) {
+    if (checkJejum) checkJejum.checked = true;
+  }
+}
+
+async function carregarSlotsDataPortal(dataStr) {
+  const container = document.getElementById('portal-slots-container');
+  const labelDia = document.getElementById('label-dia-semana');
+  const txtSelecionado = document.getElementById('slot-selecionado-texto');
+  const inputHora = document.getElementById('solicitar-hora-slot');
+  const inputTurno = document.getElementById('solicitar-turno-slot');
+
+  slotSelecionadoAtual = null;
+  if (inputHora) inputHora.value = '';
+  if (inputTurno) inputTurno.value = 'manha';
+  if (txtSelecionado) txtSelecionado.textContent = 'Nenhum horário selecionado';
+
+  if (!dataStr) {
+    if (container) container.innerHTML = '<span class="text-xs text-[#86868b]">Selecione uma data acima para carregar a grade da clínica.</span>';
+    if (labelDia) labelDia.textContent = '';
+    return;
+  }
+
+  if (container) {
+    container.innerHTML = `
+      <div class="flex items-center justify-center gap-2 py-4 text-xs text-[#0071e3]">
+        <svg class="animate-spin h-4 w-4" viewBox="0 0 24 24"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8z"></path></svg>
+        <span>Consultando vagas em tempo real...</span>
+      </div>
+    `;
+  }
+
+  try {
+    const res = await fetch(`${API_BASE}/api/portal/agenda/slots?data=${dataStr}`, {
+      headers: { 'Authorization': `Bearer ${portalToken}` }
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || 'Erro ao carregar horários');
+
+    if (!data.disponivel) {
+      if (labelDia) labelDia.textContent = '';
+      if (container) {
+        container.innerHTML = `
+          <div class="p-3 text-center text-xs text-rose-700 bg-rose-50 border border-rose-200/80 rounded-xl w-full">
+            <strong>Indisponível:</strong> ${escapeHTML(data.motivo_bloqueio || 'Sem atendimento nesta data.')}
+          </div>
+        `;
+      }
+      return;
+    }
+
+    if (labelDia) labelDia.textContent = `${data.dia_nome} (${data.slots_disponiveis} horários com vagas)`;
+
+    const manhaSlots = data.slots.filter(s => s.turno === 'manha');
+    const tardeSlots = data.slots.filter(s => s.turno === 'tarde');
+
+    const renderSlotBtn = (s) => {
+      if (s.disponivel) {
+        return `
+          <button type="button" onclick="selecionarSlotPortal('${s.hora}', '${s.turno}', ${s.vagas_restantes})"
+            id="slot-btn-${s.hora.replace(':', '')}"
+            class="slot-opcao-btn px-3 py-2 rounded-xl text-xs font-semibold bg-white border border-[#e5e5ea] hover:border-[#0071e3] hover:bg-blue-50/50 text-[#1d1d1f] transition-all flex flex-col items-center justify-center gap-0.5 active:scale-95 shadow-2xs">
+            <span class="text-xs font-bold">${s.hora}</span>
+            <span class="text-[9px] text-emerald-700 font-medium">${s.vagas_restantes} vaga(s)</span>
+          </button>
+        `;
+      } else {
+        return `
+          <div class="px-3 py-2 rounded-xl text-xs font-medium bg-[#f2f2f7] border border-[#e5e5ea] text-[#86868b] opacity-60 flex flex-col items-center justify-center gap-0.5 cursor-not-allowed">
+            <span class="text-xs font-bold line-through">${s.hora}</span>
+            <span class="text-[9px] text-rose-600 font-semibold">Esgotado</span>
+          </div>
+        `;
+      }
+    };
+
+    let html = '<div class="w-full space-y-3 text-left">';
+    if (manhaSlots.length > 0) {
+      html += `
+        <div>
+          <span class="text-[10px] font-bold uppercase tracking-wider text-[#86868b] block mb-1.5">Turno da Manhã</span>
+          <div class="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-5 gap-2">
+            ${manhaSlots.map(renderSlotBtn).join('')}
+          </div>
+        </div>
+      `;
+    }
+    if (tardeSlots.length > 0) {
+      html += `
+        <div>
+          <span class="text-[10px] font-bold uppercase tracking-wider text-[#86868b] block mb-1.5">Turno da Tarde</span>
+          <div class="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-5 gap-2">
+            ${tardeSlots.map(renderSlotBtn).join('')}
+          </div>
+        </div>
+      `;
+    }
+    html += '</div>';
+
+    if (container) container.innerHTML = html;
+  } catch (err) {
+    if (container) {
+      container.innerHTML = `<span class="text-xs text-rose-600">${escapeHTML(err.message)}</span>`;
+    }
+  }
+}
+
+function selecionarSlotPortal(hora, turno, vagas) {
+  slotSelecionadoAtual = { hora, turno };
+  const inputHora = document.getElementById('solicitar-hora-slot');
+  const inputTurno = document.getElementById('solicitar-turno-slot');
+  const txtSelecionado = document.getElementById('slot-selecionado-texto');
+
+  if (inputHora) inputHora.value = hora;
+  if (inputTurno) inputTurno.value = turno;
+  if (txtSelecionado) txtSelecionado.innerHTML = `Horário Selecionado: <span class="text-emerald-700 font-bold">${hora}</span> (${turno === 'manha' ? 'Manhã' : 'Tarde'})`;
+
+  document.querySelectorAll('.slot-opcao-btn').forEach(b => {
+    b.className = 'slot-opcao-btn px-3 py-2 rounded-xl text-xs font-semibold bg-white border border-[#e5e5ea] hover:border-[#0071e3] hover:bg-blue-50/50 text-[#1d1d1f] transition-all flex flex-col items-center justify-center gap-0.5 active:scale-95 shadow-2xs';
+  });
+
+  const selectedBtn = document.getElementById(`slot-btn-${hora.replace(':', '')}`);
+  if (selectedBtn) {
+    selectedBtn.className = 'slot-opcao-btn px-3 py-2 rounded-xl text-xs font-bold bg-[#0071e3] border border-[#0071e3] text-white transition-all flex flex-col items-center justify-center gap-0.5 shadow-sm scale-105';
+    const sub = selectedBtn.querySelector('span:last-child');
+    if (sub) sub.className = 'text-[9px] text-blue-100 font-normal';
+  }
+}
+
 async function enviarSolicitacaoExame(e) {
   e.preventDefault();
   const colaborador_id = document.getElementById('solicitar-colaborador-id').value;
   const tipo_exame = document.getElementById('solicitar-tipo-exame').value;
-  const turno_preferencial = document.getElementById('solicitar-turno').value;
-  const data_preferencial = document.getElementById('solicitar-data-preferencial').value;
+  const local_atendimento = document.getElementById('solicitar-local')?.value || 'Clínica VitaCare (Sede Central)';
+  const data_agendamento = document.getElementById('solicitar-data-agendamento')?.value;
+  const hora_agendamento = document.getElementById('solicitar-hora-slot')?.value;
+  const turno = document.getElementById('solicitar-turno-slot')?.value || 'manha';
+  const requer_jejum = document.getElementById('check-jejum')?.checked || false;
+  const requer_repouso_acustico = document.getElementById('check-repouso-acustico')?.checked || false;
   const observacoes = document.getElementById('solicitar-observacoes').value.trim();
   const feedback = document.getElementById('solicitar-feedback');
   const btnSubmit = document.getElementById('btn-enviar-solicitacao');
 
+  if (!data_agendamento) {
+    alert('Por favor, selecione a data do exame.');
+    return;
+  }
+  if (!hora_agendamento) {
+    alert('Por favor, clique em um dos horários disponíveis na grade.');
+    return;
+  }
+
   if (feedback) feedback.classList.add('hidden');
-  if (btnSubmit) btnSubmit.disabled = true;
+  if (btnSubmit) {
+    btnSubmit.disabled = true;
+    btnSubmit.innerHTML = '<span>Processando agendamento...</span>';
+  }
 
   try {
     const res = await fetch(`${API_BASE}/api/portal/solicitar-exame`, {
@@ -606,34 +819,58 @@ async function enviarSolicitacaoExame(e) {
       body: JSON.stringify({
         colaborador_id: colaborador_id === 'novo' ? null : colaborador_id,
         tipo_exame,
-        turno_preferencial,
-        data_preferencial: data_preferencial || null,
+        local_atendimento,
+        data_agendamento,
+        hora_agendamento,
+        turno,
+        requer_jejum,
+        requer_repouso_acustico,
         observacoes
       })
     });
 
     const data = await res.json();
-    if (!res.ok) throw new Error(data.error || 'Erro ao enviar solicitação');
+    if (!res.ok) throw new Error(data.error || 'Erro ao agendar exame');
 
     if (feedback) {
-      feedback.className = 'p-3 rounded-xl text-xs bg-emerald-50 text-emerald-700 border border-emerald-200';
-      feedback.textContent = data.message;
+      feedback.className = 'p-4 rounded-2xl text-xs bg-emerald-50 text-emerald-800 border border-emerald-200/80 space-y-2';
+      feedback.innerHTML = `
+        <div class="font-bold text-sm text-emerald-900 flex items-center gap-1.5">
+          <i data-feather="check-circle" class="w-4 h-4"></i>
+          <span>Agendamento Confirmado com Sucesso!</span>
+        </div>
+        <p class="leading-relaxed">
+          <strong>Guia de Encaminhamento:</strong> <span class="font-mono font-bold text-emerald-950">${escapeHTML(data.guia_numero)}</span><br>
+          <strong>Data/Hora:</strong> ${data_agendamento} às ${hora_agendamento} (${local_atendimento})<br>
+          O trabalhador foi registrado na recepção da clínica e o card já está visível para a equipe da VitaCare.
+        </p>
+      `;
       feedback.classList.remove('hidden');
+      if (window.feather) feather.replace();
     }
 
     document.getElementById('form-solicitar-exame').reset();
+    slotSelecionadoAtual = null;
+    const txtSelecionado = document.getElementById('slot-selecionado-texto');
+    if (txtSelecionado) txtSelecionado.textContent = 'Nenhum horário selecionado';
+    const container = document.getElementById('portal-slots-container');
+    if (container) container.innerHTML = '<span class="text-xs text-[#86868b]">Selecione uma data acima para carregar a grade da clínica.</span>';
 
     setTimeout(() => {
       trocarAbaPortal('dashboard');
-    }, 2000);
+    }, 4000);
   } catch (err) {
     if (feedback) {
-      feedback.className = 'p-3 rounded-xl text-xs bg-rose-50 text-rose-700 border border-rose-200';
+      feedback.className = 'p-3.5 rounded-xl text-xs bg-rose-50 text-rose-700 border border-rose-200';
       feedback.textContent = err.message;
       feedback.classList.remove('hidden');
     }
   } finally {
-    if (btnSubmit) btnSubmit.disabled = false;
+    if (btnSubmit) {
+      btnSubmit.disabled = false;
+      btnSubmit.innerHTML = '<i data-feather="check-circle" class="w-4 h-4"></i><span>Confirmar Agendamento & Emitir Guia</span>';
+      if (window.feather) feather.replace();
+    }
   }
 }
 

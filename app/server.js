@@ -12,7 +12,7 @@ require('dotenv').config();
 const express = require('express');
 const cors = require('cors');
 const path = require('path');
-const fs = require('fs');
+const crypto = require('crypto');
 const { Pool } = require('pg');
 const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
@@ -24,28 +24,6 @@ const WAHA_URL = process.env.WAHA_URL || 'http://vitacare-waha:3000';
 const WAHA_API_KEY = process.env.WAHA_API_KEY || 'vitacare_api_key_soberana_76879272';
 // Modo Estritamente Humano por Padrão: Zero envio autônomo de mensagens até liberação explícita
 const AUTO_RESPOSTA_ATIVA = process.env.AUTO_RESPOSTA_ATIVA === 'true';
-
-// ------------------------------------------------------------------------------
-// FUNÇÕES UTILITÁRIAS DE MÍDIA & IDENTIFICADORES WAHA
-// ------------------------------------------------------------------------------
-function extrairChaveWaha(rawId) {
-  if (!rawId) return null;
-  const parts = String(rawId).split('_');
-  return parts[parts.length - 1];
-}
-
-function detectarMimeTypeAudio(buffer) {
-  if (!buffer || buffer.length < 12) return 'audio/mp4';
-  // ISO Base Media (MP4/M4A/AAC do Safari/iOS): 'ftyp' at offset 4
-  if (buffer.toString('utf8', 4, 8) === 'ftyp') return 'audio/mp4';
-  // WebM / Matroska: 1A 45 DF A3 (Chrome / Firefox)
-  if (buffer[0] === 0x1A && buffer[1] === 0x45 && buffer[2] === 0xDF && buffer[3] === 0xA3) return 'audio/webm';
-  // Ogg / Opus: OggS (4F 67 67 53)
-  if (buffer[0] === 0x4F && buffer[1] === 0x67 && buffer[2] === 0x67 && buffer[3] === 0x53) return 'audio/ogg';
-  // MP3: ID3 or sync word FF FB / FF F3
-  if (buffer.toString('utf8', 0, 3) === 'ID3' || (buffer[0] === 0xFF && (buffer[1] & 0xE0) === 0xE0)) return 'audio/mpeg';
-  return 'audio/mp4';
-}
 
 // ------------------------------------------------------------------------------
 // POOL DE CONEXÃO POSTGRESQL (Soberano & Isolado)
@@ -67,7 +45,7 @@ pool.on('error', (err) => {
 
 // Middlewares
 app.use(cors());
-app.use(express.json({ limit: '10mb' }));
+app.use(express.json({ limit: '25mb' }));
 app.use(express.urlencoded({ extended: true, limit: '10mb' }));
 app.use(express.static(path.join(__dirname, 'public')));
 
@@ -130,61 +108,6 @@ const clienteAuthMiddleware = (req, res, next) => {
 };
 
 // ------------------------------------------------------------------------------
-// PROXY DE MÍDIA / ARQUIVOS DO WAHA (Áudios, Imagens e Documentos)
-// ------------------------------------------------------------------------------
-app.get('/api/arquivos/:session/:filename', async (req, res) => {
-  const { session, filename } = req.params;
-  try {
-    const wahaRes = await fetch(`${WAHA_URL}/api/files/${session}/${filename}`, {
-      headers: { 'X-Api-Key': WAHA_API_KEY },
-    });
-
-    if (!wahaRes.ok) {
-      return res.status(wahaRes.status).send('Arquivo não encontrado no WAHA');
-    }
-
-    const ext = path.extname(filename).toLowerCase();
-    let contentType = wahaRes.headers.get('content-type') || 'application/octet-stream';
-    if (ext === '.oga' || ext === '.ogg') {
-      contentType = 'audio/ogg; codecs=opus';
-    } else if (ext === '.mp3') {
-      contentType = 'audio/mpeg';
-    } else if (ext === '.mp4' || ext === '.m4a') {
-      contentType = 'audio/mp4';
-    } else if (ext === '.webm') {
-      contentType = 'audio/webm; codecs=opus';
-    }
-
-    res.setHeader('Content-Type', contentType);
-    res.setHeader('Accept-Ranges', 'bytes');
-    res.setHeader('Cache-Control', 'public, max-age=86400');
-    const buffer = await wahaRes.arrayBuffer();
-    return res.send(Buffer.from(buffer));
-  } catch (err) {
-    console.error('[Media Proxy Error]:', err.message);
-    return res.status(500).send('Erro ao carregar arquivo de mídia');
-  }
-});
-
-// Servir Áudios Locais com Headers Estritos de Áudio e Suporte a Ranges para Safari/iOS
-app.get(['/vitacare/uploads/audios/:filename', '/uploads/audios/:filename'], (req, res) => {
-  const filePath = path.join(__dirname, 'public', 'uploads', 'audios', req.params.filename);
-  if (!fs.existsSync(filePath)) {
-    return res.status(404).send('Áudio não encontrado');
-  }
-  const ext = path.extname(req.params.filename).toLowerCase();
-  let contentType = 'audio/ogg; codecs=opus';
-  if (ext === '.mp4' || ext === '.m4a') contentType = 'audio/mp4';
-  if (ext === '.mp3') contentType = 'audio/mpeg';
-  if (ext === '.webm') contentType = 'audio/webm; codecs=opus';
-  if (ext === '.ogg' || ext === '.oga') contentType = 'audio/ogg; codecs=opus';
-
-  res.setHeader('Content-Type', contentType);
-  res.setHeader('Accept-Ranges', 'bytes');
-  return res.sendFile(filePath);
-});
-
-// ------------------------------------------------------------------------------
 // 1. ROTAS DE AUTENTICAÇÃO
 // ------------------------------------------------------------------------------
 
@@ -203,6 +126,55 @@ app.post('/api/auth/login', async (req, res) => {
     );
 
     if (result.rows.length === 0) {
+      // Fallback: verifica se o e-mail pertence a um cliente do Portal RH (usuarios_empresas)
+      const portalRes = await pool.query(
+        `SELECT u.id, u.empresa_id, u.nome, u.email, u.senha_hash, u.cargo_rh, u.ativo,
+                e.razao_social, e.nome_fantasia, e.cnpj, e.status AS empresa_status
+         FROM usuarios_empresas u
+         JOIN empresas_clientes e ON u.empresa_id = e.id
+         WHERE LOWER(u.email) = LOWER($1)`,
+        [email.trim()]
+      );
+      if (portalRes.rows.length > 0) {
+        const cli = portalRes.rows[0];
+        if (!cli.ativo || cli.empresa_status !== 'ativo') {
+          return res.status(403).json({ error: 'Acesso do cliente desativado. Contate o suporte da VitaCare.' });
+        }
+        const cliMatch = await bcrypt.compare(String(senha).trim(), cli.senha_hash);
+        if (!cliMatch) {
+          return res.status(401).json({ error: 'E-mail ou senha incorretos' });
+        }
+        await pool.query('UPDATE usuarios_empresas SET ultimo_login_at = NOW() WHERE id = $1', [cli.id]);
+        const portalToken = jwt.sign(
+          {
+            id: cli.id,
+            empresa_id: cli.empresa_id,
+            nome: cli.nome,
+            email: cli.email,
+            tipo: 'portal_cliente',
+            role: 'cliente',
+          },
+          JWT_SECRET,
+          { expiresIn: '24h' }
+        );
+        return res.json({
+          redirect_portal: true,
+          portal_url: '/vitacare/portal',
+          token: portalToken,
+          usuario: {
+            id: cli.id,
+            nome: cli.nome,
+            email: cli.email,
+            cargo_rh: cli.cargo_rh,
+            empresa: {
+              id: cli.empresa_id,
+              razao_social: cli.razao_social,
+              nome_fantasia: cli.nome_fantasia,
+              cnpj: cli.cnpj,
+            },
+          },
+        });
+      }
       return res.status(401).json({ error: 'E-mail ou senha incorretos' });
     }
 
@@ -368,48 +340,17 @@ app.post('/webhook/waha', async (req, res) => {
 
       if (!chatId || chatId === 'status@broadcast') return;
 
-      const rawWahaMsgId = payload.id 
-        || (payload._data?.key ? `${payload._data.key.fromMe ? 'true' : 'false'}_${payload._data.key.remoteJid}_${payload._data.key.id}` : null) 
-        || payload._data?.key?.id 
-        || null;
-      const chaveWaha = extrairChaveWaha(rawWahaMsgId);
+      const wahaMsgId = payload.id;
 
-      const mediaUrl = payload.media?.url 
-        ? payload.media.url.replace(/^https?:\/\/[^\/]+\/api\/files\//, '/vitacare/api/arquivos/') 
-        : null;
-
-      // Evita duplicidade se a mensagem já foi salva previamente (por ID completo ou por chave pura)
-      if (rawWahaMsgId || chaveWaha) {
-        const existing = await pool.query(
-          `SELECT id, midia_url FROM mensagens 
-           WHERE waha_message_id = $1 
-              OR ($2::text IS NOT NULL AND (waha_message_id = $2 OR waha_message_id LIKE '%' || $2))
-           LIMIT 1`,
-          [rawWahaMsgId, chaveWaha]
-        );
-        if (existing.rows.length > 0) {
-          if (mediaUrl && !existing.rows[0].midia_url) {
-            await pool.query('UPDATE mensagens SET midia_url = $1 WHERE id = $2', [mediaUrl, existing.rows[0].id]);
-          }
-          return;
-        }
+      // Evita duplicidade se a mensagem já foi salva previamente
+      if (wahaMsgId) {
+        const existing = await pool.query('SELECT id FROM mensagens WHERE waha_message_id = $1', [wahaMsgId]);
+        if (existing.rows.length > 0) return;
       }
 
       const pushName = payload._data?.pushName || payload._data?.notifyName || payload.pushName;
       const remoteJidAlt = payload._data?.key?.remoteJidAlt;
-      let corpoMensagem = payload.body || '';
-
-      // Determina tipo de mensagem
-      let tipoMsg = 'texto';
-      if (payload.hasMedia) {
-        const isAudio = payload._data?.message?.audioMessage || payload.media?.mimetype?.includes('audio') || payload.media?.filename?.endsWith('.oga');
-        const isImage = payload._data?.message?.imageMessage || payload.media?.mimetype?.includes('image');
-        tipoMsg = isAudio ? 'audio' : (isImage ? 'imagem' : 'documento');
-        if (!corpoMensagem) {
-          corpoMensagem = isAudio ? '[Mensagem de Voz]' : '[Mídia / Anexo]';
-        }
-      }
-
+      const corpoMensagem = payload.body || (payload.hasMedia ? '[Mídia / Anexo]' : '');
       if (!corpoMensagem && !payload.hasMedia) return;
 
       // Mapeia a sessão para o setor padrão inicial
@@ -469,37 +410,21 @@ app.post('/webhook/waha', async (req, res) => {
         conversaId = novaConversa.rows[0].id;
       }
 
-      const direcao = isFromMe ? 'outbound' : 'inbound';
-
-      // Se for outbound, checa se é uma mensagem recém-enviada pelo operador que ainda não tinha o ID vinculado
-      if (isFromMe) {
-        const recentOut = await pool.query(
-          `SELECT id FROM mensagens 
-           WHERE conversa_id = $1 
-             AND direcao = 'outbound' 
-             AND (
-               waha_message_id IS NULL 
-               OR waha_message_id = $2 
-               OR ($3::text IS NOT NULL AND waha_message_id LIKE '%' || $3)
-               OR (created_at >= NOW() - INTERVAL '45 seconds' AND tipo = $4)
-             )
-           ORDER BY created_at DESC LIMIT 1`,
-          [conversaId, rawWahaMsgId, chaveWaha, tipoMsg]
-        );
-
-        if (recentOut.rows.length > 0) {
-          await pool.query(
-            'UPDATE mensagens SET waha_message_id = COALESCE($1, waha_message_id), midia_url = COALESCE(midia_url, $2) WHERE id = $3',
-            [rawWahaMsgId, mediaUrl, recentOut.rows[0].id]
-          );
-          return;
-        }
+      // 2. Determina tipo e insere no banco
+      let tipoMsg = 'texto';
+      if (payload.hasMedia) {
+        const isAudio = payload._data?.message?.audioMessage || payload.media?.mimetype?.includes('audio');
+        const isImage = payload._data?.message?.imageMessage || payload.media?.mimetype?.includes('image');
+        tipoMsg = isAudio ? 'audio' : (isImage ? 'imagem' : 'documento');
       }
+
+      const direcao = isFromMe ? 'outbound' : 'inbound';
+      const mediaUrl = payload.media?.url || null;
 
       await pool.query(
         `INSERT INTO mensagens (conversa_id, direcao, tipo, conteudo, waha_message_id, midia_url, lida)
          VALUES ($1, $2, $3, $4, $5, $6, $7)`,
-        [conversaId, direcao, tipoMsg, corpoMensagem, rawWahaMsgId, mediaUrl, isFromMe]
+        [conversaId, direcao, tipoMsg, corpoMensagem, wahaMsgId, mediaUrl, isFromMe]
       );
 
       console.log(`[WAHA ${direcao.toUpperCase()}]: Mensagem ${chatId} na sessão ${session}: "${corpoMensagem.substring(0, 40)}"`);
@@ -641,82 +566,27 @@ async function sincronizarMensagensWAHA(conversaId) {
 
     for (const m of msgs) {
       if (!m.id) continue;
-
-      const isFromMe = m.fromMe === true;
-      const direcao = isFromMe ? 'outbound' : 'inbound';
-      let tipo = 'texto';
-      if (m.hasMedia) {
-        const isAudio = m._data?.message?.audioMessage || m.media?.mimetype?.includes('audio') || m.media?.filename?.endsWith('.oga');
-        const isImage = m._data?.message?.imageMessage || m.media?.mimetype?.includes('image');
-        tipo = isAudio ? 'audio' : (isImage ? 'imagem' : 'documento');
-      }
-      const corpo = m.body || (m.hasMedia ? (tipo === 'audio' ? '[Mensagem de Voz]' : '[Mídia / Anexo]') : '');
-      if (!corpo && !m.hasMedia) continue;
-
-      let mediaUrl = null;
-      if (m.media?.url) {
-        try {
-          const uploadDir = path.join(__dirname, 'public', 'uploads', 'waha');
-          if (!fs.existsSync(uploadDir)) fs.mkdirSync(uploadDir, { recursive: true });
-          const ext = m.media.filename ? path.extname(m.media.filename) : (tipo === 'audio' ? '.oga' : (tipo === 'imagem' ? '.png' : ''));
-          const safeName = `${sessao_waha}_${(m.id || Date.now().toString()).replace(/[^a-zA-Z0-9_-]/g, '_')}${ext}`;
-          const filePath = path.join(uploadDir, safeName);
-          if (!fs.existsSync(filePath)) {
-            const dlRes = await fetch(m.media.url.replace('localhost:3000', 'vitacare-waha:3000'), {
-              headers: { 'X-Api-Key': WAHA_API_KEY },
-            });
-            if (dlRes.ok) {
-              const buf = await dlRes.arrayBuffer();
-              fs.writeFileSync(filePath, Buffer.from(buf));
-              mediaUrl = `/vitacare/uploads/waha/${safeName}`;
-            }
-          } else {
-            mediaUrl = `/vitacare/uploads/waha/${safeName}`;
-          }
-        } catch (dlErr) {
-          console.warn('[WAHA Cache Media Warning]:', dlErr.message);
-        }
-        if (!mediaUrl) {
-          mediaUrl = m.media.url.replace(/^https?:\/\/[^\/]+\/api\/files\//, '/vitacare/api/arquivos/');
-        }
-      }
-      const dataEnvio = m.timestamp ? new Date(m.timestamp * 1000) : new Date();
-
       const existing = await pool.query('SELECT id FROM mensagens WHERE waha_message_id = $1', [m.id]);
-      if (existing.rows.length > 0) {
-        if (mediaUrl) {
-          await pool.query('UPDATE mensagens SET midia_url = $1 WHERE id = $2 AND midia_url IS NULL', [mediaUrl, existing.rows[0].id]);
+      if (existing.rows.length === 0) {
+        const isFromMe = m.fromMe === true;
+        const direcao = isFromMe ? 'outbound' : 'inbound';
+        let tipo = 'texto';
+        if (m.hasMedia) {
+          const isAudio = m._data?.message?.audioMessage || m.media?.mimetype?.includes('audio');
+          const isImage = m._data?.message?.imageMessage || m.media?.mimetype?.includes('image');
+          tipo = isAudio ? 'audio' : (isImage ? 'imagem' : 'documento');
         }
-      } else {
-        let matchedRecent = false;
-        if (isFromMe) {
-          const recentOut = await pool.query(
-            `SELECT id FROM mensagens 
-             WHERE conversa_id = $1 
-               AND direcao = 'outbound' 
-               AND (waha_message_id IS NULL OR waha_message_id = $2)
-               AND created_at >= $3::timestamptz - INTERVAL '60 seconds'
-               AND created_at <= $3::timestamptz + INTERVAL '60 seconds'
-             ORDER BY created_at DESC LIMIT 1`,
-            [conversaId, m.id, dataEnvio]
-          );
+        const corpo = m.body || (m.hasMedia ? '[Mídia / Anexo]' : '');
+        if (!corpo && !m.hasMedia) continue;
 
-          if (recentOut.rows.length > 0) {
-            await pool.query(
-              'UPDATE mensagens SET waha_message_id = $1, midia_url = COALESCE($2, midia_url), tipo = COALESCE(NULLIF(tipo, \'texto\'), $3) WHERE id = $4',
-              [m.id, mediaUrl, tipo, recentOut.rows[0].id]
-            );
-            matchedRecent = true;
-          }
-        }
+        const mediaUrl = m.media?.url || null;
+        const dataEnvio = m.timestamp ? new Date(m.timestamp * 1000) : new Date();
 
-        if (!matchedRecent) {
-          await pool.query(
-            `INSERT INTO mensagens (conversa_id, direcao, tipo, conteudo, waha_message_id, midia_url, lida, created_at)
-             VALUES ($1, $2, $3, $4, $5, $6, TRUE, $7)`,
-            [conversaId, direcao, tipo, corpo, m.id, mediaUrl, dataEnvio]
-          );
-        }
+        await pool.query(
+          `INSERT INTO mensagens (conversa_id, direcao, tipo, conteudo, waha_message_id, midia_url, lida, created_at)
+           VALUES ($1, $2, $3, $4, $5, $6, TRUE, $7)`,
+          [conversaId, direcao, tipo, corpo, m.id, mediaUrl, dataEnvio]
+        );
       }
 
       if (!m.fromMe && (m._data?.pushName || m.pushName)) {
@@ -769,10 +639,149 @@ app.get('/api/conversas/:id/mensagens', authMiddleware, async (req, res) => {
       [id, 'inbound']
     );
 
-    return res.json(result.rows);
+    // [VTC-ROUTING-01] Filtragem seletiva de historico por transferencia de setor (UUID-safe)
+    let mensagensFinais = result.rows;
+    try {
+      const setorAtual = convCheck.rows[0].setor_atual;
+      const transfRes = await pool.query(
+        `SELECT t.id, t.setor_origem, t.setor_destino, t.modo_historico,
+                t.mensagens_liberadas_ids, t.nota_interna, t.created_at,
+                o.nome AS operador_nome
+         FROM transferencias_seletivas t
+         LEFT JOIN operadores o ON t.operador_id = o.id
+         WHERE t.conversa_id = $1 AND t.setor_destino = $2
+         ORDER BY t.created_at DESC
+         LIMIT 1`,
+        [id, setorAtual]
+      );
+
+      if (transfRes.rows.length > 0) {
+        const transf = transfRes.rows[0];
+        const transfTime = new Date(transf.created_at).getTime();
+        const idsLiberados = new Set((transf.mensagens_liberadas_ids || []).map((v) => String(v)));
+        let ocultasCount = 0;
+
+        if (req.user.role !== 'admin' && transf.modo_historico !== 'completo') {
+          const filtradas = [];
+          for (const m of mensagensFinais) {
+            const msgTime = new Date(m.created_at).getTime();
+            const isPosterior = !isNaN(msgTime) && !isNaN(transfTime) && msgTime >= transfTime;
+            const isLiberada = transf.modo_historico === 'seletivo' && idsLiberados.has(String(m.id));
+            if (isPosterior || isLiberada) {
+              filtradas.push(m);
+            } else {
+              ocultasCount += 1;
+            }
+          }
+          mensagensFinais = filtradas;
+        } else if (transf.modo_historico !== 'completo') {
+          for (const m of mensagensFinais) {
+            const msgTime = new Date(m.created_at).getTime();
+            const isPosterior = !isNaN(msgTime) && !isNaN(transfTime) && msgTime >= transfTime;
+            const isLiberada = transf.modo_historico === 'seletivo' && idsLiberados.has(String(m.id));
+            if (!isPosterior && !isLiberada) ocultasCount += 1;
+          }
+        }
+
+        const bannerHandoff = {
+          id: `handoff-${transf.id}`,
+          conversa_id: String(id),
+          direcao: 'system',
+          tipo: 'handoff_contexto',
+          conteudo: transf.nota_interna || '',
+          created_at: transf.created_at,
+          lida: true,
+          operador_nome: transf.operador_nome || 'Equipe VitaCare',
+          meta_handoff: {
+            setor_origem: transf.setor_origem,
+            setor_destino: transf.setor_destino,
+            modo_historico: transf.modo_historico,
+            ocultas_count: ocultasCount,
+            visao_admin: req.user.role === 'admin'
+          }
+        };
+
+        const idxInsert = mensagensFinais.findIndex(
+          (m) => new Date(m.created_at).getTime() >= transfTime
+        );
+        if (idxInsert === -1) {
+          mensagensFinais = [...mensagensFinais, bannerHandoff];
+        } else {
+          mensagensFinais = [
+            ...mensagensFinais.slice(0, idxInsert),
+            bannerHandoff,
+            ...mensagensFinais.slice(idxInsert)
+          ];
+        }
+      }
+    } catch (transfErr) {
+      console.warn('[VTC-ROUTING-01 Filter Warning]:', transfErr.message);
+    }
+
+    return res.json(mensagensFinais);
   } catch (err) {
     console.error('[Get Mensagens Error]:', err);
     return res.status(500).json({ error: 'Erro ao obter mensagens' });
+  }
+});
+
+// [VTC-ROUTING-01] Transferencia Seletiva de Historico entre Setores (UUID-safe)
+app.post('/api/conversas/:id/transferir-seletivo', authMiddleware, async (req, res) => {
+  const { id } = req.params;
+  const { setor_destino, modo_historico = 'seletivo', mensagens_liberadas_ids = [], nota_interna = '' } = req.body || {};
+
+  const SETORES_VALIDOS = ['comercial', 'agendamento', 'tecnico'];
+  const MODOS_VALIDOS = ['seletivo', 'nenhum', 'completo'];
+
+  if (!SETORES_VALIDOS.includes(setor_destino)) {
+    return res.status(400).json({ error: 'Setor de destino inválido.' });
+  }
+  if (!MODOS_VALIDOS.includes(modo_historico)) {
+    return res.status(400).json({ error: 'Modo de compartilhamento de histórico inválido.' });
+  }
+
+  try {
+    const convRes = await pool.query('SELECT id, setor_atual FROM conversas_whatsapp WHERE id = $1', [id]);
+    if (convRes.rows.length === 0) {
+      return res.status(404).json({ error: 'Conversa não encontrada.' });
+    }
+
+    const setorOrigem = convRes.rows[0].setor_atual || 'comercial';
+    if (req.user.role !== 'admin' && setorOrigem !== req.user.setor_padrao) {
+      return res.status(403).json({ error: 'Sem permissão para transferir conversa fora do seu setor.' });
+    }
+
+    const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+    const idsLimpos = Array.isArray(mensagens_liberadas_ids)
+      ? mensagens_liberadas_ids.map((v) => String(v || '').trim()).filter((s) => uuidRegex.test(s))
+      : [];
+    const notaLimpa = String(nota_interna || '').trim().slice(0, 2000);
+    const operadorId = req.user.id && uuidRegex.test(String(req.user.id)) ? req.user.id : null;
+
+    const insRes = await pool.query(
+      `INSERT INTO transferencias_seletivas
+         (conversa_id, setor_origem, setor_destino, operador_id, modo_historico, mensagens_liberadas_ids, nota_interna)
+       VALUES ($1, $2, $3, $4, $5, $6::uuid[], $7)
+       RETURNING *`,
+      [id, setorOrigem, setor_destino, operadorId, modo_historico, idsLimpos, notaLimpa]
+    );
+
+    await pool.query(
+      'UPDATE conversas_whatsapp SET setor_atual = $1, updated_at = NOW() WHERE id = $2',
+      [setor_destino, id]
+    );
+
+    return res.json({
+      ok: true,
+      setor_origem: setorOrigem,
+      setor_destino,
+      modo_historico,
+      mensagens_liberadas_count: idsLimpos.length,
+      transferencia: insRes.rows[0]
+    });
+  } catch (err) {
+    console.error('[Transferir Seletivo Error]:', err);
+    return res.status(500).json({ error: 'Erro ao registrar transferência seletiva.' });
   }
 });
 
@@ -820,7 +829,7 @@ app.post('/api/conversas/:id/mensagens', authMiddleware, async (req, res) => {
 
       if (response.ok) {
         const data = await response.json();
-        wahaId = data?.id || (data?.key ? `${data.key.fromMe ? 'true' : 'false'}_${data.key.remoteJid}_${data.key.id}` : null) || data?.key?.id || null;
+        wahaId = data?.id;
       } else {
         console.warn('[WAHA Warning]: Resposta não-200 do WAHA ao enviar mensagem');
       }
@@ -883,7 +892,6 @@ app.post('/api/conversas/:id/anexo', authMiddleware, async (req, res) => {
     }
 
     let wahaId = null;
-    let responseData = null;
     try {
       const response = await fetch(`${WAHA_URL}/api/sendFile`, {
         method: 'POST',
@@ -904,8 +912,8 @@ app.post('/api/conversas/:id/anexo', authMiddleware, async (req, res) => {
       });
 
       if (response.ok) {
-        responseData = await response.json();
-        wahaId = responseData?.id || (responseData?.key ? `${responseData.key.fromMe ? 'true' : 'false'}_${responseData.key.remoteJid}_${responseData.key.id}` : null) || responseData?.key?.id || null;
+        const data = await response.json();
+        wahaId = data?.id;
       } else {
         const errText = await response.text();
         console.warn('[WAHA sendFile Warning]:', errText);
@@ -918,25 +926,11 @@ app.post('/api/conversas/:id/anexo', authMiddleware, async (req, res) => {
     const tipo = isImage ? 'imagem' : 'documento';
     const textoMsg = caption ? `${caption} (${filename})` : `[Arquivo: ${filename}]`;
 
-    // Salva cópia local permanente para renderização instantânea sem expirar
-    let localMediaUrl = null;
-    try {
-      const uploadDir = path.join(__dirname, 'public', 'uploads', 'anexos');
-      if (!fs.existsSync(uploadDir)) fs.mkdirSync(uploadDir, { recursive: true });
-      const safeFilename = `${id}_${Date.now()}_${filename.replace(/[^a-zA-Z0-9._-]/g, '_')}`;
-      const filePath = path.join(uploadDir, safeFilename);
-      fs.writeFileSync(filePath, Buffer.from(fileBase64, 'base64'));
-      localMediaUrl = `/vitacare/uploads/anexos/${safeFilename}`;
-    } catch (saveErr) {
-      console.warn('[Local Attachment Save Warning]:', saveErr.message);
-      localMediaUrl = (wahaId && responseData?.key?.id) ? `/vitacare/api/arquivos/${sessao_waha}/${responseData.key.id}${path.extname(filename) || ''}` : null;
-    }
-
     const msgResult = await pool.query(
-      `INSERT INTO mensagens (conversa_id, direcao, operador_id, tipo, conteudo, waha_message_id, midia_url, lida)
-       VALUES ($1, 'outbound', $2, $3, $4, $5, $6, TRUE)
+      `INSERT INTO mensagens (conversa_id, direcao, operador_id, tipo, conteudo, waha_message_id, lida)
+       VALUES ($1, 'outbound', $2, $3, $4, $5, TRUE)
        RETURNING *`,
-      [id, req.user.id, tipo, textoMsg, wahaId, localMediaUrl]
+      [id, req.user.id, tipo, textoMsg, wahaId]
     );
 
     await pool.query(
@@ -982,11 +976,7 @@ app.post('/api/conversas/:id/audio', authMiddleware, async (req, res) => {
       return res.status(403).json({ error: 'Acesso negado para responder nesta fila' });
     }
 
-    const audioBuffer = Buffer.from(audioBase64, 'base64');
-    const mimeReal = detectarMimeTypeAudio(audioBuffer);
-
     let wahaId = null;
-    let responseData = null;
     try {
       const response = await fetch(`${WAHA_URL}/api/sendVoice`, {
         method: 'POST',
@@ -999,15 +989,14 @@ app.post('/api/conversas/:id/audio', authMiddleware, async (req, res) => {
           chatId: chat_id,
           file: {
             data: audioBase64,
-            mimetype: mimeReal,
+            mimetype: mimetype || 'audio/ogg; codecs=opus',
           },
-          convert: true, // Aciona o pipeline ffmpeg nativo do WAHA para converter qualquer áudio em Opus 48kHz mono
         }),
       });
 
       if (response.ok) {
-        responseData = await response.json();
-        wahaId = responseData?.id || (responseData?.key ? `${responseData.key.fromMe ? 'true' : 'false'}_${responseData.key.remoteJid}_${responseData.key.id}` : null) || responseData?.key?.id || null;
+        const data = await response.json();
+        wahaId = data?.id;
       } else {
         const errText = await response.text();
         console.warn('[WAHA sendVoice Warning]:', errText);
@@ -1016,56 +1005,19 @@ app.post('/api/conversas/:id/audio', authMiddleware, async (req, res) => {
       console.error('[WAHA sendVoice Error]:', wErr.message);
     }
 
-    // Prioriza o áudio oficial convertido pelo WAHA (.oga / Opus 48kHz)
-    let keyId = responseData?.key?.id || null;
-    let localAudioUrl = null;
-
-    if (keyId) {
-      localAudioUrl = `/vitacare/api/arquivos/${sessao_waha}/${keyId}.oga`;
-      // Salva também cópia local de contingência em disco
-      try {
-        const uploadDir = path.join(__dirname, 'public', 'uploads', 'audios');
-        if (!fs.existsSync(uploadDir)) fs.mkdirSync(uploadDir, { recursive: true });
-        const safeFilename = `${id}_${Date.now()}.oga`;
-        setTimeout(async () => {
-          try {
-            const dlRes = await fetch(`${WAHA_URL}/api/files/${sessao_waha}/${keyId}.oga`, {
-              headers: { 'X-Api-Key': WAHA_API_KEY },
-            });
-            if (dlRes.ok) {
-              const buf = await dlRes.arrayBuffer();
-              fs.writeFileSync(path.join(uploadDir, safeFilename), Buffer.from(buf));
-            }
-          } catch (e) {}
-        }, 500);
-      } catch (saveErr) {}
-    } else {
-      try {
-        const uploadDir = path.join(__dirname, 'public', 'uploads', 'audios');
-        if (!fs.existsSync(uploadDir)) fs.mkdirSync(uploadDir, { recursive: true });
-        const ext = mimeReal === 'audio/webm' ? '.webm' : (mimeReal === 'audio/ogg' ? '.ogg' : '.mp4');
-        const safeFilename = `${id}_${Date.now()}${ext}`;
-        const filePath = path.join(uploadDir, safeFilename);
-        fs.writeFileSync(filePath, audioBuffer);
-        localAudioUrl = `/vitacare/uploads/audios/${safeFilename}`;
-      } catch (saveErr) {
-        console.warn('[Local Audio Save Warning]:', saveErr.message);
-      }
-    }
-
     const msgResult = await pool.query(
-      `INSERT INTO mensagens (conversa_id, direcao, operador_id, tipo, conteudo, waha_message_id, midia_url, lida)
-       VALUES ($1, 'outbound', $2, 'audio', '[Mensagem de Voz]', $3, $4, TRUE)
+      `INSERT INTO mensagens (conversa_id, direcao, operador_id, tipo, conteudo, waha_message_id, lida)
+       VALUES ($1, 'outbound', $2, 'audio', '[Mensagem de Voz]', $3, TRUE)
        RETURNING *`,
-      [id, req.user.id, wahaId, localAudioUrl]
+      [id, req.user.id, wahaId]
     );
 
     await pool.query(
       `UPDATE conversas_whatsapp 
        SET ultima_mensagem_preview = '[Mensagem de Voz]', ultima_mensagem_at = CURRENT_TIMESTAMP,
            status_atendimento = CASE WHEN status_atendimento = 'triagem' THEN 'em_atendimento' ELSE status_atendimento END,
-           atendente_id = COALESCE(atendente_id, $1)
-       WHERE id = $2`,
+           atendente_id = COALESCE(atendente_id, $2)
+       WHERE id = $3`,
       [req.user.id, id]
     );
 
@@ -1139,10 +1091,24 @@ app.get('/api/kanban', authMiddleware, async (req, res) => {
     `;
     const params = [];
 
-    // Isolamento Estrito de Setor no Kanban (RBAC):
+    // Isolamento de Setor no Kanban (RBAC com acesso compartilhado Técnico <-> Agendamento):
     if (req.user.role !== 'admin') {
-      params.push(req.user.setor_padrao);
-      query += ` AND d.setor = $${params.length}`;
+      if (['tecnico', 'agendamento'].includes(req.user.setor_padrao)) {
+        if (setor && ['tecnico', 'agendamento'].includes(setor)) {
+          params.push(setor);
+          query += ` AND d.setor = $${params.length}`;
+        } else if (setor === 'todos') {
+          query += ` AND d.setor IN ('tecnico', 'agendamento')`;
+        } else {
+          query += ` AND d.setor IN ('tecnico', 'agendamento')`;
+        }
+      } else if (setor && setor === req.user.setor_padrao) {
+        params.push(setor);
+        query += ` AND d.setor = $${params.length}`;
+      } else {
+        params.push(req.user.setor_padrao);
+        query += ` AND d.setor = $${params.length}`;
+      }
     } else if (setor && setor !== 'todos') {
       params.push(setor);
       query += ` AND d.setor = $${params.length}`;
@@ -1721,16 +1687,364 @@ app.get('/api/clientes/:id', authMiddleware, async (req, res) => {
       [id]
     );
 
+    // Eventos do Calendário
+    let eventosRows = [];
+    try {
+      const eventosRes = await pool.query(
+        'SELECT * FROM eventos_calendario WHERE empresa_id = $1 ORDER BY data_evento ASC, hora_evento ASC NULLS LAST',
+        [id]
+      );
+      eventosRows = eventosRes.rows;
+    } catch (e) {
+      console.warn('Aviso ao buscar eventos_calendario:', e.message);
+    }
+
     return res.json({
       empresa,
       laudos: laudosRes.rows,
       conversas: conversasRes.rows,
       colaboradores: colabRes.rows,
-      demandas: demandasRes.rows
+      demandas: demandasRes.rows,
+      eventos: eventosRows
     });
   } catch (err) {
     console.error('Erro ao buscar detalhes do cliente:', err);
     return res.status(500).json({ error: 'Erro ao buscar detalhes do cliente' });
+  }
+});
+
+// Atualizar Dados da Empresa Cliente
+app.put('/api/clientes/:id', authMiddleware, async (req, res) => {
+  const { id } = req.params;
+  const {
+    razao_social,
+    nome_fantasia,
+    cnpj,
+    telefone_whatsapp,
+    email_contato,
+    responsavel_rh,
+    grau_risco,
+    status,
+    observacoes
+  } = req.body || {};
+
+  if (!razao_social || !razao_social.trim()) {
+    return res.status(400).json({ error: 'Razão Social é obrigatória' });
+  }
+  if (!cnpj || !cnpj.trim()) {
+    return res.status(400).json({ error: 'CNPJ é obrigatório' });
+  }
+
+  const grauNum = Math.min(4, Math.max(1, parseInt(grau_risco, 10) || 1));
+  const statusVal = ['ativo', 'inativo', 'pendente', 'bloqueado'].includes((status || 'ativo').toLowerCase())
+    ? status.toLowerCase()
+    : 'ativo';
+
+  try {
+    const result = await pool.query(
+      `UPDATE empresas_clientes
+       SET razao_social = $1,
+           nome_fantasia = $2,
+           cnpj = $3,
+           telefone_whatsapp = $4,
+           email_contato = $5,
+           responsavel_rh = $6,
+           grau_risco = $7,
+           status = $8,
+           observacoes = $9,
+           updated_at = CURRENT_TIMESTAMP
+       WHERE id = $10
+       RETURNING *`,
+      [
+        razao_social.trim(),
+        nome_fantasia ? nome_fantasia.trim() : null,
+        cnpj.trim(),
+        telefone_whatsapp ? telefone_whatsapp.trim() : null,
+        email_contato ? email_contato.trim() : null,
+        responsavel_rh ? responsavel_rh.trim() : null,
+        grauNum,
+        statusVal,
+        observacoes ? observacoes.trim() : null,
+        id
+      ]
+    );
+    if (result.rows.length === 0) {
+      return res.status(404).json({ error: 'Empresa cliente não encontrada' });
+    }
+    return res.json({ empresa: result.rows[0] });
+  } catch (err) {
+    if (err.code === '23505') {
+      return res.status(409).json({ error: 'Já existe outra empresa cadastrada com este CNPJ' });
+    }
+    console.error('Erro ao atualizar empresa cliente:', err);
+    return res.status(500).json({ error: 'Erro ao atualizar empresa cliente' });
+  }
+});
+
+// CRUD Colaboradores da Empresa (Operador Central)
+app.post('/api/clientes/:id/colaboradores', authMiddleware, async (req, res) => {
+  const { id } = req.params;
+  const {
+    nome, cpf, matricula, cargo, setor,
+    data_admissao, data_nascimento, genero,
+    email, telefone, tipo_ultimo_aso, data_ultimo_aso,
+    status_aptidao, data_proximo_periodico
+  } = req.body || {};
+
+  if (!nome || !nome.trim()) {
+    return res.status(400).json({ error: 'Nome do colaborador é obrigatório' });
+  }
+
+  try {
+    const result = await pool.query(
+      `INSERT INTO colaboradores (
+        empresa_id, nome, cpf, matricula, cargo, setor,
+        data_admissao, data_nascimento, genero,
+        email, telefone, tipo_ultimo_aso, data_ultimo_aso,
+        status_aptidao, data_proximo_periodico, ativo
+      ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,true)
+      RETURNING *`,
+      [
+        id,
+        nome.trim(),
+        cpf ? cpf.trim() : null,
+        matricula ? matricula.trim() : null,
+        cargo ? cargo.trim() : null,
+        setor ? setor.trim() : null,
+        data_admissao || null,
+        data_nascimento || null,
+        genero || null,
+        email ? email.trim() : null,
+        telefone ? telefone.trim() : null,
+        tipo_ultimo_aso || 'Periódico',
+        data_ultimo_aso || null,
+        status_aptidao || 'Apto',
+        data_proximo_periodico || null
+      ]
+    );
+    return res.status(201).json({ colaborador: result.rows[0] });
+  } catch (err) {
+    console.error('Erro ao cadastrar colaborador:', err);
+    return res.status(500).json({ error: 'Erro ao cadastrar colaborador' });
+  }
+});
+
+app.put('/api/clientes/:id/colaboradores/:colabId', authMiddleware, async (req, res) => {
+  const { id, colabId } = req.params;
+  const {
+    nome, cpf, matricula, cargo, setor,
+    data_admissao, data_nascimento, genero,
+    email, telefone, tipo_ultimo_aso, data_ultimo_aso,
+    status_aptidao, data_proximo_periodico, ativo
+  } = req.body || {};
+
+  if (!nome || !nome.trim()) {
+    return res.status(400).json({ error: 'Nome do colaborador é obrigatório' });
+  }
+
+  try {
+    const result = await pool.query(
+      `UPDATE colaboradores
+       SET nome = $1, cpf = $2, matricula = $3, cargo = $4, setor = $5,
+           data_admissao = $6, data_nascimento = $7, genero = $8,
+           email = $9, telefone = $10, tipo_ultimo_aso = $11, data_ultimo_aso = $12,
+           status_aptidao = $13, data_proximo_periodico = $14,
+           ativo = COALESCE($15, ativo),
+           updated_at = CURRENT_TIMESTAMP
+       WHERE id = $16 AND empresa_id = $17
+       RETURNING *`,
+      [
+        nome.trim(),
+        cpf ? cpf.trim() : null,
+        matricula ? matricula.trim() : null,
+        cargo ? cargo.trim() : null,
+        setor ? setor.trim() : null,
+        data_admissao || null,
+        data_nascimento || null,
+        genero || null,
+        email ? email.trim() : null,
+        telefone ? telefone.trim() : null,
+        tipo_ultimo_aso || 'Periódico',
+        data_ultimo_aso || null,
+        status_aptidao || 'Apto',
+        data_proximo_periodico || null,
+        typeof ativo === 'boolean' ? ativo : null,
+        colabId,
+        id
+      ]
+    );
+    if (result.rows.length === 0) {
+      return res.status(404).json({ error: 'Colaborador não encontrado' });
+    }
+    return res.json({ colaborador: result.rows[0] });
+  } catch (err) {
+    console.error('Erro ao atualizar colaborador:', err);
+    return res.status(500).json({ error: 'Erro ao atualizar colaborador' });
+  }
+});
+
+app.delete('/api/clientes/:id/colaboradores/:colabId', authMiddleware, async (req, res) => {
+  const { id, colabId } = req.params;
+  try {
+    const result = await pool.query(
+      'DELETE FROM colaboradores WHERE id = $1 AND empresa_id = $2 RETURNING id',
+      [colabId, id]
+    );
+    if (result.rows.length === 0) {
+      return res.status(404).json({ error: 'Colaborador não encontrado' });
+    }
+    return res.json({ success: true, id: colabId });
+  } catch (err) {
+    console.error('Erro ao excluir colaborador:', err);
+    return res.status(500).json({ error: 'Erro ao excluir colaborador' });
+  }
+});
+
+app.post('/api/clientes/:id/colaboradores/importar', authMiddleware, async (req, res) => {
+  const { id } = req.params;
+  const { colaboradores } = req.body || {};
+  if (!Array.isArray(colaboradores) || colaboradores.length === 0) {
+    return res.status(400).json({ error: 'Nenhum colaborador válido enviado para importação' });
+  }
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    let inseridos = 0;
+    for (const c of colaboradores) {
+      if (!c.nome || !String(c.nome).trim()) continue;
+      await client.query(
+        `INSERT INTO colaboradores (
+          empresa_id, nome, cpf, cargo, setor, tipo_ultimo_aso, data_ultimo_aso, status_aptidao, data_proximo_periodico, ativo
+        ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,true)`,
+        [
+          id,
+          String(c.nome).trim(),
+          c.cpf ? String(c.cpf).trim() : null,
+          c.cargo ? String(c.cargo).trim() : null,
+          c.setor ? String(c.setor).trim() : null,
+          c.tipo_ultimo_aso || 'Periódico',
+          c.data_ultimo_aso || null,
+          c.status_aptidao || 'Apto',
+          c.data_proximo_periodico || null
+        ]
+      );
+      inseridos++;
+    }
+    await client.query('COMMIT');
+    return res.status(201).json({ success: true, inseridos });
+  } catch (err) {
+    await client.query('ROLLBACK');
+    console.error('Erro ao importar colaboradores:', err);
+    return res.status(500).json({ error: 'Erro ao importar colaboradores' });
+  } finally {
+    client.release();
+  }
+});
+
+// CRUD Eventos do Calendário & Prazos da Empresa
+app.get('/api/clientes/:id/eventos', authMiddleware, async (req, res) => {
+  const { id } = req.params;
+  try {
+    const result = await pool.query(
+      'SELECT * FROM eventos_calendario WHERE empresa_id = $1 ORDER BY data_evento ASC, hora_evento ASC NULLS LAST',
+      [id]
+    );
+    return res.json({ eventos: result.rows });
+  } catch (err) {
+    console.error('Erro ao listar eventos:', err);
+    return res.status(500).json({ error: 'Erro ao listar eventos do calendário' });
+  }
+});
+
+app.post('/api/clientes/:id/eventos', authMiddleware, async (req, res) => {
+  const { id } = req.params;
+  const { titulo, tipo, data_evento, hora_evento, status, responsavel, observacoes } = req.body || {};
+  if (!titulo || !titulo.trim()) {
+    return res.status(400).json({ error: 'Título do evento é obrigatório' });
+  }
+  if (!data_evento) {
+    return res.status(400).json({ error: 'Data do evento é obrigatória' });
+  }
+  const statusVal = ['previsto', 'concluido', 'cancelado'].includes(status) ? status : 'previsto';
+  try {
+    const result = await pool.query(
+      `INSERT INTO eventos_calendario (
+        empresa_id, titulo, tipo, data_evento, hora_evento, status, responsavel, observacoes, criado_por
+      ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)
+      RETURNING *`,
+      [
+        id,
+        titulo.trim(),
+        tipo || 'reuniao',
+        data_evento,
+        hora_evento ? hora_evento.trim() : null,
+        statusVal,
+        responsavel ? responsavel.trim() : null,
+        observacoes ? observacoes.trim() : null,
+        req.user?.id || null
+      ]
+    );
+    return res.status(201).json({ evento: result.rows[0] });
+  } catch (err) {
+    console.error('Erro ao criar evento:', err);
+    return res.status(500).json({ error: 'Erro ao criar evento no calendário' });
+  }
+});
+
+app.put('/api/clientes/:id/eventos/:eventoId', authMiddleware, async (req, res) => {
+  const { id, eventoId } = req.params;
+  const { titulo, tipo, data_evento, hora_evento, status, responsavel, observacoes } = req.body || {};
+  if (!titulo || !titulo.trim()) {
+    return res.status(400).json({ error: 'Título do evento é obrigatório' });
+  }
+  if (!data_evento) {
+    return res.status(400).json({ error: 'Data do evento é obrigatória' });
+  }
+  const statusVal = ['previsto', 'concluido', 'cancelado'].includes(status) ? status : 'previsto';
+  try {
+    const result = await pool.query(
+      `UPDATE eventos_calendario
+       SET titulo = $1, tipo = $2, data_evento = $3, hora_evento = $4,
+           status = $5, responsavel = $6, observacoes = $7,
+           updated_at = CURRENT_TIMESTAMP
+       WHERE id = $8 AND empresa_id = $9
+       RETURNING *`,
+      [
+        titulo.trim(),
+        tipo || 'reuniao',
+        data_evento,
+        hora_evento ? hora_evento.trim() : null,
+        statusVal,
+        responsavel ? responsavel.trim() : null,
+        observacoes ? observacoes.trim() : null,
+        eventoId,
+        id
+      ]
+    );
+    if (result.rows.length === 0) {
+      return res.status(404).json({ error: 'Evento não encontrado' });
+    }
+    return res.json({ evento: result.rows[0] });
+  } catch (err) {
+    console.error('Erro ao atualizar evento:', err);
+    return res.status(500).json({ error: 'Erro ao atualizar evento' });
+  }
+});
+
+app.delete('/api/clientes/:id/eventos/:eventoId', authMiddleware, async (req, res) => {
+  const { id, eventoId } = req.params;
+  try {
+    const result = await pool.query(
+      'DELETE FROM eventos_calendario WHERE id = $1 AND empresa_id = $2 RETURNING id',
+      [eventoId, id]
+    );
+    if (result.rows.length === 0) {
+      return res.status(404).json({ error: 'Evento não encontrado' });
+    }
+    return res.json({ success: true, id: eventoId });
+  } catch (err) {
+    console.error('Erro ao excluir evento:', err);
+    return res.status(500).json({ error: 'Erro ao excluir evento' });
   }
 });
 
@@ -1762,7 +2076,8 @@ app.post('/api/conversas/:id/vincular-empresa', authMiddleware, async (req, res)
 });
 
 app.get('/api/empresas', authMiddleware, async (req, res) => {
-  const { busca } = req.query;
+  const { busca, limite } = req.query;
+  const maxRows = Math.min(2000, Math.max(1, parseInt(limite, 10) || 1000));
   try {
     let query = 'SELECT id, razao_social, nome_fantasia, cnpj, responsavel_rh, telefone_whatsapp FROM empresas_clientes WHERE status = $1';
     const params = ['ativo'];
@@ -1772,7 +2087,8 @@ app.get('/api/empresas', authMiddleware, async (req, res) => {
       query += ` AND (razao_social ILIKE $2 OR nome_fantasia ILIKE $2 OR cnpj ILIKE $2)`;
     }
 
-    query += ' ORDER BY nome_fantasia ASC LIMIT 50';
+    params.push(maxRows);
+    query += ` ORDER BY COALESCE(NULLIF(TRIM(nome_fantasia), ''), razao_social) ASC LIMIT $${params.length}`;
     const result = await pool.query(query, params);
     return res.json(result.rows);
   } catch (err) {
@@ -2258,7 +2574,16 @@ app.get('/api/waha/sessions/:session/qr', authMiddleware, adminMiddleware, async
 // ==============================================================================
 
 // Rota estática direta para o Portal do Cliente
-app.get(['/portal', '/vitacare/portal'], (req, res) => {
+app.get([
+  '/portal',
+  '/portal/',
+  '/vitacare/portal',
+  '/vitacare/portal/',
+  '/vita',
+  '/vita/',
+  '/vitacare/vita',
+  '/vitacare/vita/'
+], (req, res) => {
   res.sendFile(path.join(__dirname, 'public', 'portal.html'));
 });
 
@@ -2290,6 +2615,65 @@ app.post('/api/portal/auth/login', async (req, res) => {
 
     const result = await pool.query(query, params);
     if (result.rows.length === 0) {
+      // Fallback para administradores/supervisores acessarem o Portal RH
+      const opRes = await pool.query(
+        "SELECT * FROM operadores WHERE LOWER(email) = LOWER($1) AND role IN ('admin', 'supervisor') AND ativo = TRUE",
+        [email.trim()]
+      );
+      if (opRes.rows.length > 0) {
+        const op = opRes.rows[0];
+        const match = await bcrypt.compare(String(senha).trim(), op.senha_hash);
+        if (match) {
+          // Busca a empresa solicitada pelo CNPJ ou a primeira empresa ativa
+          let empQuery = "SELECT * FROM empresas_clientes WHERE status = 'ativo'";
+          const empParams = [];
+          if (cnpj && cnpj.trim()) {
+            const cleanCnpj = cnpj.replace(/[^0-9]/g, '');
+            if (cleanCnpj) {
+              empParams.push(`%${cleanCnpj}%`);
+              empQuery += ` AND regexp_replace(cnpj, '[^0-9]', '', 'g') LIKE $1`;
+            }
+          }
+          empQuery += " ORDER BY id ASC LIMIT 1";
+          const empRes = await pool.query(empQuery, empParams);
+          if (empRes.rows.length > 0) {
+            const empresa = empRes.rows[0];
+            const token = jwt.sign(
+              {
+                id: op.id,
+                empresa_id: empresa.id,
+                nome: op.nome,
+                email: op.email,
+                tipo: 'portal_cliente',
+                role: 'admin',
+                is_admin_impersonating: true
+              },
+              JWT_SECRET,
+              { expiresIn: '7d' }
+            );
+            return res.json({
+              token,
+              usuario: {
+                id: op.id,
+                nome: op.nome,
+                email: op.email,
+                cargo_rh: 'Administrador VitaCare',
+                telefone_whatsapp: '',
+                role: 'admin',
+                is_admin_impersonating: true,
+                empresa: {
+                  id: empresa.id,
+                  razao_social: empresa.razao_social,
+                  nome_fantasia: empresa.nome_fantasia,
+                  cnpj: empresa.cnpj,
+                  grau_risco: empresa.grau_risco,
+                  telefone_whatsapp: empresa.telefone_whatsapp
+                }
+              }
+            });
+          }
+        }
+      }
       return res.status(401).json({ error: 'Credenciais inválidas ou empresa não localizada.' });
     }
 
@@ -2298,7 +2682,7 @@ app.post('/api/portal/auth/login', async (req, res) => {
       return res.status(403).json({ error: 'Acesso do usuário desativado. Contate o suporte da VitaCare.' });
     }
 
-    const match = await bcrypt.compare(senha, usuario.senha_hash);
+    const match = await bcrypt.compare(String(senha).trim(), usuario.senha_hash);
     if (!match) {
       return res.status(401).json({ error: 'E-mail ou senha incorretos.' });
     }
@@ -2345,6 +2729,31 @@ app.post('/api/portal/auth/login', async (req, res) => {
 // Dados do Usuário Ativo
 app.get('/api/portal/auth/me', clienteAuthMiddleware, async (req, res) => {
   try {
+    if (req.cliente.is_admin_impersonating || req.cliente.role === 'admin') {
+      const empRes = await pool.query('SELECT * FROM empresas_clientes WHERE id = $1', [req.cliente.empresa_id]);
+      if (empRes.rows.length === 0) return res.status(404).json({ error: 'Empresa não encontrada' });
+      const emp = empRes.rows[0];
+      return res.json({
+        id: req.cliente.id,
+        nome: req.cliente.nome,
+        email: req.cliente.email,
+        cargo_rh: 'Administrador VitaCare (Visualização Corporativa)',
+        telefone_whatsapp: '',
+        role: 'admin',
+        is_admin_impersonating: true,
+        ultimo_login_at: new Date().toISOString(),
+        empresa: {
+          id: emp.id,
+          razao_social: emp.razao_social,
+          nome_fantasia: emp.nome_fantasia,
+          cnpj: emp.cnpj,
+          grau_risco: emp.grau_risco,
+          telefone_whatsapp: emp.telefone_whatsapp,
+          email_contato: emp.email_contato
+        }
+      });
+    }
+
     const result = await pool.query(
       `SELECT u.id, u.nome, u.email, u.cargo_rh, u.telefone_whatsapp, u.ultimo_login_at,
               e.id as empresa_id, e.razao_social, e.nome_fantasia, e.cnpj, e.grau_risco,
@@ -2379,6 +2788,108 @@ app.get('/api/portal/auth/me', clienteAuthMiddleware, async (req, res) => {
     });
   } catch (err) {
     return res.status(500).json({ error: err.message });
+  }
+});
+
+// Impersonar empresa a partir da Central Multiatendente
+app.post('/api/portal/impersonar/:empresaId', authMiddleware, async (req, res) => {
+  try {
+    if (!['admin', 'supervisor'].includes(req.user.role)) {
+      return res.status(403).json({ error: 'Apenas administradores ou supervisores podem impersonar empresas.' });
+    }
+    const { empresaId } = req.params;
+    const empRes = await pool.query('SELECT * FROM empresas_clientes WHERE id = $1 AND status = $2', [empresaId, 'ativo']);
+    if (empRes.rows.length === 0) {
+      return res.status(404).json({ error: 'Empresa ativa não encontrada.' });
+    }
+    const empresa = empRes.rows[0];
+    const token = jwt.sign(
+      {
+        id: req.user.id,
+        empresa_id: empresa.id,
+        nome: req.user.nome,
+        email: req.user.email,
+        tipo: 'portal_cliente',
+        role: 'admin',
+        is_admin_impersonating: true
+      },
+      JWT_SECRET,
+      { expiresIn: '7d' }
+    );
+
+    return res.json({
+      success: true,
+      token,
+      portal_url: `/vitacare/portal?impersonate_token=${token}`,
+      empresa: {
+        id: empresa.id,
+        razao_social: empresa.razao_social,
+        nome_fantasia: empresa.nome_fantasia,
+        cnpj: empresa.cnpj
+      }
+    });
+  } catch (err) {
+    console.error('[Impersonar Error]:', err);
+    return res.status(500).json({ error: 'Erro ao gerar token de impersonação' });
+  }
+});
+
+// Listar empresas disponíveis para o switcher de admin no portal
+app.get('/api/portal/empresas-disponiveis', clienteAuthMiddleware, async (req, res) => {
+  try {
+    if (!req.cliente.is_admin_impersonating && req.cliente.role !== 'admin') {
+      return res.status(403).json({ error: 'Acesso restrito a administradores.' });
+    }
+    const result = await pool.query(
+      "SELECT id, razao_social, nome_fantasia, cnpj FROM empresas_clientes WHERE status = 'ativo' ORDER BY COALESCE(nome_fantasia, razao_social) ASC"
+    );
+    return res.json(result.rows);
+  } catch (err) {
+    return res.status(500).json({ error: 'Erro ao listar empresas' });
+  }
+});
+
+// Alternar empresa no portal (admin switcher)
+app.post('/api/portal/alternar-empresa', clienteAuthMiddleware, async (req, res) => {
+  try {
+    if (!req.cliente.is_admin_impersonating && req.cliente.role !== 'admin') {
+      return res.status(403).json({ error: 'Acesso restrito a administradores.' });
+    }
+    const { empresa_id } = req.body;
+    if (!empresa_id) return res.status(400).json({ error: 'empresa_id é obrigatório' });
+
+    const empRes = await pool.query('SELECT * FROM empresas_clientes WHERE id = $1 AND status = $2', [empresa_id, 'ativo']);
+    if (empRes.rows.length === 0) {
+      return res.status(404).json({ error: 'Empresa ativa não encontrada.' });
+    }
+    const empresa = empRes.rows[0];
+
+    const token = jwt.sign(
+      {
+        id: req.cliente.id,
+        empresa_id: empresa.id,
+        nome: req.cliente.nome,
+        email: req.cliente.email,
+        tipo: 'portal_cliente',
+        role: 'admin',
+        is_admin_impersonating: true
+      },
+      JWT_SECRET,
+      { expiresIn: '7d' }
+    );
+
+    return res.json({
+      success: true,
+      token,
+      empresa: {
+        id: empresa.id,
+        razao_social: empresa.razao_social,
+        nome_fantasia: empresa.nome_fantasia,
+        cnpj: empresa.cnpj
+      }
+    });
+  } catch (err) {
+    return res.status(500).json({ error: 'Erro ao alternar empresa' });
   }
 });
 
@@ -2698,53 +3209,437 @@ app.post('/api/portal/colaboradores/importar', clienteAuthMiddleware, async (req
   });
 });
 
-// --- SOLICITAÇÃO DE AGENDAMENTO DE EXAME PELO RH (ALIMENTA O KANBAN) ---
-app.post('/api/portal/solicitar-exame', clienteAuthMiddleware, async (req, res) => {
-  const empresaId = req.cliente.empresa_id;
-  const { colaborador_id, tipo_exame, data_preferencial, turno_preferencial, observacoes } = req.body;
+// ==============================================================================
+// 10. MOTOR DE AGENDAMENTO CLÍNICO DE ASO (GRADE DO GESTOR & SLOTS DO PORTAL)
+// ==============================================================================
 
-  if (!tipo_exame) {
-    return res.status(400).json({ error: 'Tipo de exame é obrigatório' });
+// Helper para gerar slots de 30 min entre hora_inicio e hora_fim
+function gerarSlotsHorarios(inicioStr, fimStr, intervaloMin = 30) {
+  if (!inicioStr || !fimStr) return [];
+  const slots = [];
+  const [hIni, mIni] = inicioStr.split(':').map(Number);
+  const [hFim, mFim] = fimStr.split(':').map(Number);
+  
+  let curMin = hIni * 60 + mIni;
+  const endMin = hFim * 60 + mFim;
+
+  while (curMin <= endMin) {
+    const hh = String(Math.floor(curMin / 60)).padStart(2, '0');
+    const mm = String(curMin % 60).padStart(2, '0');
+    slots.push(`${hh}:${mm}`);
+    curMin += intervaloMin;
+  }
+  return slots;
+}
+
+// 1. Obter configuração semanal da clínica (Dono/Gestor e Central)
+app.get('/api/agenda/config', authMiddleware, async (req, res) => {
+  try {
+    const result = await pool.query('SELECT * FROM agenda_disponibilidade_config ORDER BY dia_semana ASC');
+    return res.json(result.rows);
+  } catch (err) {
+    return res.status(500).json({ error: 'Erro ao carregar grade de horários' });
+  }
+});
+
+// 2. Atualizar configuração semanal de horários da clínica
+app.put('/api/agenda/config', authMiddleware, async (req, res) => {
+  try {
+    if (!['admin', 'supervisor'].includes(req.user.role)) {
+      return res.status(403).json({ error: 'Apenas administradores podem alterar a grade de horários.' });
+    }
+    const { dias } = req.body;
+    if (!Array.isArray(dias)) {
+      return res.status(400).json({ error: 'Lista de dias inválida.' });
+    }
+
+    for (const d of dias) {
+      await pool.query(
+        `UPDATE agenda_disponibilidade_config 
+         SET ativo = $1, hora_inicio_manha = $2, hora_fim_manha = $3, 
+             hora_inicio_tarde = $4, hora_fim_tarde = $5, capacidade_por_bloco = $6, updated_at = CURRENT_TIMESTAMP
+         WHERE dia_semana = $7`,
+        [
+          d.ativo,
+          d.hora_inicio_manha || null,
+          d.hora_fim_manha || null,
+          d.hora_inicio_tarde || null,
+          d.hora_fim_tarde || null,
+          parseInt(d.capacidade_por_bloco, 10) || 3,
+          d.dia_semana
+        ]
+      );
+    }
+
+    return res.json({ message: 'Grade de horários atualizada com sucesso!' });
+  } catch (err) {
+    console.error('[Update Agenda Config Error]:', err);
+    return res.status(500).json({ error: 'Erro ao salvar grade de horários' });
+  }
+});
+
+// 3. Bloqueios de Calendário (Feriados / Dias sem atendimento)
+app.get('/api/agenda/bloqueios', authMiddleware, async (req, res) => {
+  try {
+    const result = await pool.query('SELECT * FROM agenda_bloqueios ORDER BY data_bloqueio ASC');
+    return res.json(result.rows);
+  } catch (err) {
+    return res.status(500).json({ error: 'Erro ao listar bloqueios' });
+  }
+});
+
+app.post('/api/agenda/bloqueios', authMiddleware, async (req, res) => {
+  try {
+    const { data_bloqueio, motivo } = req.body;
+    if (!data_bloqueio || !motivo) {
+      return res.status(400).json({ error: 'Data e motivo do bloqueio são obrigatórios.' });
+    }
+    const result = await pool.query(
+      `INSERT INTO agenda_bloqueios (data_bloqueio, motivo, criado_por_id) VALUES ($1, $2, $3) RETURNING *`,
+      [data_bloqueio, motivo.trim(), req.user.id]
+    );
+    return res.status(201).json(result.rows[0]);
+  } catch (err) {
+    return res.status(500).json({ error: 'Erro ao criar bloqueio de agenda' });
+  }
+});
+
+app.delete('/api/agenda/bloqueios/:id', authMiddleware, async (req, res) => {
+  try {
+    await pool.query('DELETE FROM agenda_bloqueios WHERE id = $1', [req.params.id]);
+    return res.json({ message: 'Bloqueio removido com sucesso' });
+  } catch (err) {
+    return res.status(500).json({ error: 'Erro ao excluir bloqueio' });
+  }
+});
+
+// 4. Consulta de Slots Disponíveis para o Portal do Cliente RH
+app.get('/api/portal/agenda/slots', async (req, res) => {
+  // Aceita token de cliente ou operador
+  let empresaId = null;
+  const authHeader = req.headers.authorization;
+  if (authHeader && authHeader.startsWith('Bearer ')) {
+    try {
+      const decoded = jwt.verify(authHeader.split(' ')[1], JWT_SECRET);
+      empresaId = decoded.empresa_id || null;
+    } catch (_) {}
+  }
+
+  const { data } = req.query;
+  if (!data || !/^\d{4}-\d{2}-\d{2}$/.test(data)) {
+    return res.status(400).json({ error: 'Data no formato AAAA-MM-DD é obrigatória.' });
   }
 
   try {
+    const [ano, mes, dia] = data.split('-').map(Number);
+    const dt = new Date(ano, mes - 1, dia, 12, 0, 0); // Meio-dia para evitar fuso
+    const diaSemana = dt.getDay(); // 0=Domingo, 1=Segunda, etc.
+
+    // 1. Verifica se a data é anterior ao dia atual
+    const hojeStr = new Date().toISOString().split('T')[0];
+    if (data < hojeStr) {
+      return res.json({
+        disponivel: false,
+        motivo_bloqueio: 'Não é possível agendar em datas passadas.',
+        slots: []
+      });
+    }
+
+    // 2. Verifica se a data está bloqueada
+    const bloqRes = await pool.query('SELECT motivo FROM agenda_bloqueios WHERE data_bloqueio = $1', [data]);
+    if (bloqRes.rows.length > 0) {
+      return res.json({
+        disponivel: false,
+        motivo_bloqueio: `Clínica fechada nesta data: ${bloqRes.rows[0].motivo}`,
+        slots: []
+      });
+    }
+
+    // 3. Consulta a grade do dia da semana
+    const cfgRes = await pool.query('SELECT * FROM agenda_disponibilidade_config WHERE dia_semana = $1', [diaSemana]);
+    if (cfgRes.rows.length === 0 || !cfgRes.rows[0].ativo) {
+      return res.json({
+        disponivel: false,
+        motivo_bloqueio: 'A clínica não realiza atendimentos neste dia da semana.',
+        slots: []
+      });
+    }
+
+    const cfg = cfgRes.rows[0];
+    const capPorBloco = cfg.capacidade_por_bloco || 3;
+    const intervalo = cfg.intervalo_minutos || 30;
+
+    // Gera lista bruta de horários
+    const rawManha = gerarSlotsHorarios(cfg.hora_inicio_manha, cfg.hora_fim_manha, intervalo);
+    const rawTarde = gerarSlotsHorarios(cfg.hora_inicio_tarde, cfg.hora_fim_tarde, intervalo);
+
+    // Consulta agendamentos já confirmados nesta data
+    const ocupRes = await pool.query(
+      `SELECT to_char(hora_agendamento, 'HH24:MI') as hora, COUNT(*) as total
+       FROM agendamentos_aso 
+       WHERE data_agendamento = $1 AND status != 'cancelado'
+       GROUP BY hora_agendamento`,
+      [data]
+    );
+    const mapaOcupacao = {};
+    ocupRes.rows.forEach(r => { mapaOcupacao[r.hora] = parseInt(r.total, 10); });
+
+    const processarSlot = (hora, turno) => {
+      const ocupados = mapaOcupacao[hora] || 0;
+      const vagasRestantes = Math.max(0, capPorBloco - ocupados);
+      return {
+        hora,
+        turno,
+        capacidade: capPorBloco,
+        ocupados,
+        vagas_restantes: vagasRestantes,
+        disponivel: vagasRestantes > 0
+      };
+    };
+
+    const slots = [
+      ...rawManha.map(h => processarSlot(h, 'manha')),
+      ...rawTarde.map(h => processarSlot(h, 'tarde'))
+    ];
+
+    return res.json({
+      disponivel: true,
+      data,
+      dia_semana: diaSemana,
+      dia_nome: cfg.dia_nome,
+      capacidade_por_bloco: capPorBloco,
+      total_slots: slots.length,
+      slots_disponiveis: slots.filter(s => s.disponivel).length,
+      slots
+    });
+  } catch (err) {
+    console.error('[Slots Error]:', err);
+    return res.status(500).json({ error: 'Erro ao calcular horários disponíveis' });
+  }
+});
+
+// 5. SOLICITAÇÃO REAL DE AGENDAMENTO DE ASO PELO RH (PIPELINE DE 3 DESTINOS)
+app.post('/api/portal/solicitar-exame', clienteAuthMiddleware, async (req, res) => {
+  const empresaId = req.cliente.empresa_id;
+  const { 
+    colaborador_id, 
+    tipo_exame, 
+    data_agendamento, 
+    hora_agendamento, 
+    turno, 
+    observacoes,
+    local_atendimento,
+    requer_jejum,
+    requer_repouso_acustico
+  } = req.body;
+
+  if (!tipo_exame) {
+    return res.status(400).json({ error: 'Tipo de exame é obrigatório.' });
+  }
+  if (!data_agendamento || !hora_agendamento) {
+    return res.status(400).json({ error: 'Data e horário do agendamento são obrigatórios.' });
+  }
+
+  try {
+    // 1. Dados do Colaborador
     let colabNome = 'Novo Colaborador';
-    let colabCargo = '';
+    let colabCpf = '';
+    let colabCargo = 'Geral';
+    let colabTel = '';
     if (colaborador_id) {
-      const colabRes = await pool.query('SELECT nome, cargo FROM colaboradores WHERE id = $1 AND empresa_id = $2', [colaborador_id, empresaId]);
+      const colabRes = await pool.query(
+        'SELECT nome, cpf, cargo, telefone FROM colaboradores WHERE id = $1 AND empresa_id = $2',
+        [colaborador_id, empresaId]
+      );
       if (colabRes.rows.length > 0) {
         colabNome = colabRes.rows[0].nome;
-        colabCargo = colabRes.rows[0].cargo || '';
+        colabCpf = colabRes.rows[0].cpf || '';
+        colabCargo = colabRes.rows[0].cargo || 'Geral';
+        colabTel = colabRes.rows[0].telefone || '';
       }
     }
 
-    const empRes = await pool.query('SELECT razao_social, nome_fantasia FROM empresas_clientes WHERE id = $1', [empresaId]);
+    // 2. Dados da Empresa
+    const empRes = await pool.query('SELECT razao_social, nome_fantasia, telefone_whatsapp FROM empresas_clientes WHERE id = $1', [empresaId]);
     const empNome = empRes.rows[0]?.nome_fantasia || empRes.rows[0]?.razao_social || 'Cliente';
+    const empWhatsapp = empRes.rows[0]?.telefone_whatsapp || '';
 
-    const titulo = `Solicitação ASO ${tipo_exame.toUpperCase()} — ${colabNome} (${empNome})`;
-    const descricao = `Solicitação aberta pelo RH (${req.cliente.nome}) via Portal do Cliente.
-Colaborador: ${colabNome}
-Cargo: ${colabCargo || 'A definir'}
-Tipo de Exame: ${tipo_exame}
-Data Preferencial: ${data_preferencial || 'A combinar'}
-Turno: ${turno_preferencial || 'Manhã'}
-Observações RH: ${observacoes || 'Nenhuma'}`;
+    // 3. Validação de Vagas no Bloco
+    const [ano, mes, dia] = data_agendamento.split('-').map(Number);
+    const dt = new Date(ano, mes - 1, dia, 12, 0, 0);
+    const cfgRes = await pool.query('SELECT capacidade_por_bloco FROM agenda_disponibilidade_config WHERE dia_semana = $1', [dt.getDay()]);
+    const capPorBloco = cfgRes.rows[0]?.capacidade_por_bloco || 3;
 
-    const insertRes = await pool.query(
-      `INSERT INTO demandas_kanban
-       (titulo, descricao, empresa_id, setor, prioridade, status_coluna, tipo_demanda, prazo_limite)
-       VALUES ($1, $2, $3, 'agendamento', 'media', 'triagem', 'agendamento_aso', $4)
-       RETURNING *`,
-      [titulo, descricao, empresaId, data_preferencial || null]
+    const countRes = await pool.query(
+      `SELECT COUNT(*) as total FROM agendamentos_aso 
+       WHERE data_agendamento = $1 AND hora_agendamento = $2 AND status != 'cancelado'`,
+      [data_agendamento, hora_agendamento]
     );
+    if (parseInt(countRes.rows[0].total, 10) >= capPorBloco) {
+      return res.status(409).json({ error: 'Este horário acabou de ser preenchido por outro cliente. Por favor, escolha outro bloco de horário.' });
+    }
+
+    // 4. Gera Número da Guia de Encaminhamento
+    const cleanDate = data_agendamento.replace(/[^0-9]/g, '');
+    const randSuffix = Math.floor(1000 + Math.random() * 9000);
+    const guiaNumero = `VTC-${cleanDate}-${randSuffix}`;
+
+    const localFinal = local_atendimento || 'Clínica VitaCare (Sede Central)';
+
+    // DESTINO 1: Tabela de Agendamentos Clínicos ASO
+    const agendamentoRes = await pool.query(
+      `INSERT INTO agendamentos_aso (
+        empresa_id, colaborador_id, colaborador_nome, colaborador_cpf, colaborador_cargo,
+        tipo_exame, data_agendamento, hora_agendamento, turno, status,
+        local_atendimento, requer_jejum, requer_repouso_acustico, observacoes,
+        solicitante_nome, solicitante_email, guia_numero
+      )
+      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'agendado', $10, $11, $12, $13, $14, $15, $16)
+      RETURNING *`,
+      [
+        empresaId,
+        colaborador_id || null,
+        colabNome,
+        colabCpf,
+        colabCargo,
+        tipo_exame,
+        data_agendamento,
+        hora_agendamento,
+        turno || 'manha',
+        localFinal,
+        !!requer_jejum,
+        !!requer_repouso_acustico,
+        observacoes || null,
+        req.cliente.nome || 'Gestor RH',
+        req.cliente.email || null,
+        guiaNumero
+      ]
+    );
+    const agendamento = agendamentoRes.rows[0];
+
+    // DESTINO 2: Fila do Kanban (Setor Agendamento / Triagem)
+    const tituloKanban = `[ASO ${tipo_exame.toUpperCase()}] ${colabNome} • ${data_agendamento} às ${hora_agendamento} (${empNome})`;
+    const descricaoKanban = [
+      `📅 Agendamento de Exame Clínico Ocupacional`,
+      `• Colaborador: ${colabNome} (CPF: ${colabCpf || 'Não informado'})`,
+      `• Cargo: ${colabCargo}`,
+      `• Empresa: ${empNome}`,
+      `• Data/Hora: ${data_agendamento} às ${hora_agendamento} (${localFinal})`,
+      `• Guia de Encaminhamento: ${guiaNumero}`,
+      requer_jejum ? '⚠️ Exige Jejum de 8h para exames laboratoriais' : '',
+      requer_repouso_acustico ? '⚠️ Exige Repouso Acústico de 14h para Audiometria' : '',
+      observacoes ? `• Observações do RH: ${observacoes}` : ''
+    ].filter(Boolean).join('\n');
+
+    const kanbanRes = await pool.query(
+      `INSERT INTO demandas_kanban (
+        titulo, descricao, empresa_id, setor, prioridade, status_coluna, tipo_demanda, prazo_limite
+      )
+      VALUES ($1, $2, $3, 'agendamento', 'alta', 'triagem', 'agendamento_aso', $4)
+      RETURNING id`,
+      [tituloKanban, descricaoKanban, empresaId, data_agendamento]
+    );
+    const demandaId = kanbanRes.rows[0]?.id;
+
+    if (demandaId) {
+      await pool.query('UPDATE agendamentos_aso SET demanda_id = $1 WHERE id = $2', [demandaId, agendamento.id]);
+    }
+
+    // DESTINO 3: Calendário Unificado da Plataforma (eventos_calendario)
+    try {
+      await pool.query(
+        `INSERT INTO eventos_calendario (
+          empresa_id, titulo, observacoes, data_evento, hora_evento, tipo, status
+        )
+        VALUES ($1, $2, $3, $4, $5, 'exame_aso', 'previsto')`,
+        [
+          empresaId,
+          `Exame ASO ${tipo_exame} — ${colabNome}`,
+          `Guia ${guiaNumero} • ${localFinal}`,
+          data_agendamento,
+          hora_agendamento
+        ]
+      );
+    } catch (eCal) {
+      console.warn('[Calendario Event Insert Warning]:', eCal.message);
+    }
 
     return res.status(201).json({
-      message: 'Solicitação de exame enviada com sucesso para a equipe de agendamento da VitaCare!',
-      demanda: insertRes.rows[0]
+      success: true,
+      message: 'Agendamento de ASO confirmado com sucesso!',
+      agendamento,
+      guia_numero: guiaNumero
     });
   } catch (err) {
     console.error('[Solicitar Exame Error]:', err);
-    return res.status(500).json({ error: 'Erro ao registrar solicitação de exame' });
+    return res.status(500).json({ error: 'Erro ao registrar agendamento de exame: ' + err.message });
+  }
+});
+
+// 6. Visão da Recepção da Clínica (Central / Gestão)
+app.get('/api/agenda/recepcao', authMiddleware, async (req, res) => {
+  const { data } = req.query;
+  const targetDate = data || new Date().toISOString().split('T')[0];
+
+  try {
+    const result = await pool.query(
+      `SELECT a.*, 
+              e.razao_social as empresa_nome, e.cnpj as empresa_cnpj, e.telefone_whatsapp as empresa_whatsapp,
+              c.cpf as colab_cpf_cadastrado, c.setor as colab_setor
+       FROM agendamentos_aso a
+       JOIN empresas_clientes e ON a.empresa_id = e.id
+       LEFT JOIN colaboradores c ON a.colaborador_id = c.id
+       WHERE a.data_agendamento = $1
+       ORDER BY a.hora_agendamento ASC, a.created_at ASC`,
+      [targetDate]
+    );
+    return res.json({
+      data: targetDate,
+      total: result.rows.length,
+      agendamentos: result.rows
+    });
+  } catch (err) {
+    console.error('[Recepção Error]:', err);
+    return res.status(500).json({ error: 'Erro ao carregar fila da recepção' });
+  }
+});
+
+// 7. Atualizar Status do Atendimento na Recepção (Compareceu / Ausente / Concluído)
+app.patch('/api/agenda/agendamentos/:id/status', authMiddleware, async (req, res) => {
+  const { id } = req.params;
+  const { status } = req.body;
+  const validStatus = ['agendado', 'compareceu', 'em_atendimento', 'concluido', 'ausente', 'cancelado'];
+
+  if (!validStatus.includes(status)) {
+    return res.status(400).json({ error: `Status inválido. Use: ${validStatus.join(', ')}` });
+  }
+
+  try {
+    const result = await pool.query(
+      `UPDATE agendamentos_aso 
+       SET status = $1, updated_at = CURRENT_TIMESTAMP 
+       WHERE id = $2 
+       RETURNING *`,
+      [status, id]
+    );
+    if (result.rows.length === 0) {
+      return res.status(404).json({ error: 'Agendamento não encontrado' });
+    }
+
+    const agendamento = result.rows[0];
+    // Se compareceu ou concluiu, atualiza a coluna do Kanban correspondente se existir
+    if (agendamento.demanda_id) {
+      let novaColuna = null;
+      if (status === 'compareceu' || status === 'em_atendimento') novaColuna = 'em_agendamento';
+      if (status === 'concluido') novaColuna = 'concluido';
+      if (novaColuna) {
+        await pool.query('UPDATE demandas_kanban SET status_coluna = $1, updated_at = CURRENT_TIMESTAMP WHERE id = $2', [novaColuna, agendamento.demanda_id]);
+      }
+    }
+
+    return res.json({ success: true, agendamento });
+  } catch (err) {
+    return res.status(500).json({ error: 'Erro ao atualizar status do agendamento' });
   }
 });
 
@@ -2999,13 +3894,1220 @@ setInterval(async () => {
   }
 }, 30 * 60 * 1000); // Checa a cada 30 min
 
+
+// ==============================================================================
+// [VTC-SAV-01] MÓDULO DE INSPEÇÃO EM CAMPO & CHECKLIST SST (PGR/LTCAT + AEP)
+// ==============================================================================
+function calcularMetricasInspecao(payload = {}) {
+  const L = (payload && payload.L) || {};
+  const ctl = Array.isArray(L.ctl) ? L.ctl : [];
+  const qui = Array.isArray(L.qui) ? L.qui : [];
+  const rsc = Array.isArray(L.rsc) ? L.rsc : [];
+  const aep = Array.isArray(L.aep) ? L.aep : [];
+  const pendenciasCtl = ctl.filter(c => c && c.pend === 'RE solicita à empresa').length;
+  const pendenciasQui = qui.filter(q => q && q.fds === 'Não, RE solicita').length;
+  return {
+    total_pendencias: pendenciasCtl + pendenciasQui,
+    total_riscos: rsc.length,
+    total_postos_aep: aep.length
+  };
+}
+
+// Página dedicada de inspeção em campo (interna via JWT ou externa via token temporário)
+app.get(['/inspecao', '/vitacare/inspecao', '/inspecao/:token', '/vitacare/inspecao/:token'], (req, res) => {
+  res.sendFile(path.join(__dirname, 'public', 'inspecao.html'));
+});
+
+// Listar todas as inspeções (interno autenticado)
+app.get('/api/inspecoes', authMiddleware, async (req, res) => {
+  try {
+    const { empresa_id, status, q } = req.query;
+    const conds = [];
+    const params = [];
+    if (empresa_id) {
+      params.push(empresa_id);
+      conds.push(`i.empresa_id = $${params.length}`);
+    }
+    if (status && status !== 'todos') {
+      params.push(status);
+      conds.push(`i.status = $${params.length}`);
+    }
+    if (q && q.trim()) {
+      params.push(`%${q.trim()}%`);
+      conds.push(`(i.empresa_nome ILIKE $${params.length} OR COALESCE(i.cnpj,'') ILIKE $${params.length} OR COALESCE(i.responsavel_inspecao,'') ILIKE $${params.length})`);
+    }
+    const whereSql = conds.length ? `WHERE ${conds.join(' AND ')}` : '';
+    const { rows } = await pool.query(`
+      SELECT i.id, i.empresa_id, i.empresa_nome, i.cnpj, i.unidade_endereco,
+             i.data_visita, i.responsavel_inspecao, i.acompanhante_empresa,
+             i.status, i.modo_relatorio, i.total_pendencias, i.total_riscos,
+             i.total_postos_aep, i.kanban_demanda_id, i.criado_por_nome,
+             i.acesso_token, i.acesso_expira_em, i.acesso_perito_nome,
+             i.created_at, i.updated_at,
+             COALESCE(jsonb_array_length(i.payload->'L'->'ghe'), 0) AS total_ghes
+      FROM inspecoes_campo i
+      ${whereSql}
+      ORDER BY i.updated_at DESC
+      LIMIT 200
+    `, params);
+    res.json({ inspecoes: rows });
+  } catch (err) {
+    console.error('[VTC-SAV-01] Erro ao listar inspeções:', err.message);
+    res.status(500).json({ error: 'Erro ao listar inspeções de campo' });
+  }
+});
+
+// Obter inspeção completa por ID (interno autenticado)
+app.get('/api/inspecoes/:id', authMiddleware, async (req, res) => {
+  try {
+    const { rows } = await pool.query('SELECT * FROM inspecoes_campo WHERE id = $1', [req.params.id]);
+    if (!rows.length) return res.status(404).json({ error: 'Inspeção não encontrada' });
+    res.json({ inspecao: rows[0] });
+  } catch (err) {
+    console.error('[VTC-SAV-01] Erro ao buscar inspeção:', err.message);
+    res.status(500).json({ error: 'Erro ao carregar inspeção' });
+  }
+});
+
+// Criar nova inspeção vinculada ou avulsa (interno autenticado)
+app.post('/api/inspecoes', authMiddleware, async (req, res) => {
+  try {
+    let {
+      empresa_id, empresa_nome, cnpj, unidade_endereco,
+      data_visita, responsavel_inspecao, acompanhante_empresa,
+      modo_relatorio, payload
+    } = req.body || {};
+
+    if (empresa_id) {
+      const empRes = await pool.query(
+        'SELECT id, razao_social, nome_fantasia, cnpj, responsavel_rh FROM empresas_clientes WHERE id = $1',
+        [empresa_id]
+      );
+      if (empRes.rows.length) {
+        const emp = empRes.rows[0];
+        if (!empresa_nome) empresa_nome = emp.nome_fantasia || emp.razao_social;
+        if (!cnpj) cnpj = emp.cnpj;
+        if (!acompanhante_empresa && emp.responsavel_rh) acompanhante_empresa = emp.responsavel_rh;
+      }
+    }
+
+    empresa_nome = (empresa_nome || '').trim() || 'Nova Inspeção em Campo';
+    const hoje = new Date().toISOString().slice(0, 10);
+    data_visita = data_visita || hoje;
+    responsavel_inspecao = responsavel_inspecao || req.user.nome || '';
+
+    const initialPayload = (payload && typeof payload === 'object' && Object.keys(payload).length)
+      ? payload
+      : {
+          meta: {
+            empresa: empresa_nome,
+            cnpj: cnpj || '',
+            unid: unidade_endereco || '',
+            data: data_visita,
+            resp: responsavel_inspecao,
+            acomp: acompanhante_empresa || '',
+            obs: ''
+          },
+          L: { ghe: [], rsc: [], qui: [], maq: [], ctl: [], aep: [] },
+          fx: {}
+        };
+
+    const m = calcularMetricasInspecao(initialPayload);
+    const { rows } = await pool.query(`
+      INSERT INTO inspecoes_campo (
+        empresa_id, empresa_nome, cnpj, unidade_endereco, data_visita,
+        responsavel_inspecao, acompanhante_empresa, status, modo_relatorio,
+        payload, total_pendencias, total_riscos, total_postos_aep,
+        criado_por_id, criado_por_nome
+      ) VALUES ($1,$2,$3,$4,$5,$6,$7,'em_andamento',$8,$9,$10,$11,$12,$13,$14)
+      RETURNING *
+    `, [
+      empresa_id || null,
+      empresa_nome,
+      cnpj || null,
+      unidade_endereco || null,
+      data_visita,
+      responsavel_inspecao,
+      acompanhante_empresa || null,
+      modo_relatorio || 'all',
+      JSON.stringify(initialPayload),
+      m.total_pendencias,
+      m.total_riscos,
+      m.total_postos_aep,
+      req.user.id || null,
+      req.user.nome || req.user.email || 'Operador'
+    ]);
+
+    res.status(201).json({ inspecao: rows[0] });
+  } catch (err) {
+    console.error('[VTC-SAV-01] Erro ao criar inspeção:', err.message);
+    res.status(500).json({ error: 'Erro ao criar inspeção de campo' });
+  }
+});
+
+// Atualizar inspeção (interno autenticado)
+app.put('/api/inspecoes/:id', authMiddleware, async (req, res) => {
+  try {
+    const { payload, status, modo_relatorio, empresa_id } = req.body || {};
+    const curRes = await pool.query('SELECT * FROM inspecoes_campo WHERE id = $1', [req.params.id]);
+    if (!curRes.rows.length) return res.status(404).json({ error: 'Inspeção não encontrada' });
+    const cur = curRes.rows[0];
+
+    const nextPayload = (payload && typeof payload === 'object') ? payload : cur.payload;
+    const meta = (nextPayload && nextPayload.meta) || {};
+    const m = calcularMetricasInspecao(nextPayload);
+
+    const { rows } = await pool.query(`
+      UPDATE inspecoes_campo SET
+        empresa_id = COALESCE($1, empresa_id),
+        empresa_nome = COALESCE(NULLIF($2, ''), empresa_nome),
+        cnpj = COALESCE($3, cnpj),
+        unidade_endereco = COALESCE($4, unidade_endereco),
+        data_visita = COALESCE(NULLIF($5, '')::date, data_visita),
+        responsavel_inspecao = COALESCE($6, responsavel_inspecao),
+        acompanhante_empresa = COALESCE($7, acompanhante_empresa),
+        status = COALESCE($8, status),
+        modo_relatorio = COALESCE($9, modo_relatorio),
+        payload = $10,
+        total_pendencias = $11,
+        total_riscos = $12,
+        total_postos_aep = $13,
+        updated_at = NOW()
+      WHERE id = $14
+      RETURNING *
+    `, [
+      empresa_id !== undefined ? (empresa_id || null) : null,
+      meta.empresa || cur.empresa_nome,
+      meta.cnpj !== undefined ? meta.cnpj : cur.cnpj,
+      meta.unid !== undefined ? meta.unid : cur.unidade_endereco,
+      meta.data || null,
+      meta.resp !== undefined ? meta.resp : cur.responsavel_inspecao,
+      meta.acomp !== undefined ? meta.acomp : cur.acompanhante_empresa,
+      status || cur.status,
+      modo_relatorio || cur.modo_relatorio,
+      JSON.stringify(nextPayload),
+      m.total_pendencias,
+      m.total_riscos,
+      m.total_postos_aep,
+      req.params.id
+    ]);
+
+    res.json({ inspecao: rows[0] });
+  } catch (err) {
+    console.error('[VTC-SAV-01] Erro ao atualizar inspeção:', err.message);
+    res.status(500).json({ error: 'Erro ao salvar inspeção de campo' });
+  }
+});
+
+// Excluir inspeção (interno autenticado)
+app.delete('/api/inspecoes/:id', authMiddleware, async (req, res) => {
+  try {
+    const r = await pool.query('DELETE FROM inspecoes_campo WHERE id = $1 RETURNING id', [req.params.id]);
+    if (!r.rows.length) return res.status(404).json({ error: 'Inspeção não encontrada' });
+    res.json({ ok: true, id: req.params.id });
+  } catch (err) {
+    console.error('[VTC-SAV-01] Erro ao excluir inspeção:', err.message);
+    res.status(500).json({ error: 'Erro ao excluir inspeção' });
+  }
+});
+
+// Gerar link temporário para perito/técnico externo (Zero acesso ao resto do sistema)
+app.post('/api/inspecoes/:id/gerar-link-perito', authMiddleware, async (req, res) => {
+  try {
+    const validadeHoras = Math.min(Math.max(parseInt(req.body?.validade_horas || 72, 10) || 72, 1), 720);
+    const peritoNome = (req.body?.perito_nome || '').trim() || null;
+    const token = crypto.randomBytes(24).toString('hex');
+
+    const { rows } = await pool.query(`
+      UPDATE inspecoes_campo
+      SET acesso_token = $1,
+          acesso_expira_em = NOW() + ($2 || ' hours')::interval,
+          acesso_perito_nome = COALESCE($3, acesso_perito_nome),
+          updated_at = NOW()
+      WHERE id = $4
+      RETURNING id, empresa_nome, acesso_token, acesso_expira_em, acesso_perito_nome
+    `, [token, String(validadeHoras), peritoNome, req.params.id]);
+
+    if (!rows.length) return res.status(404).json({ error: 'Inspeção não encontrada' });
+    res.json({
+      token: rows[0].acesso_token,
+      expira_em: rows[0].acesso_expira_em,
+      perito_nome: rows[0].acesso_perito_nome,
+      url: `https://shinkosos.com.br/vitacare/inspecao/${rows[0].acesso_token}`
+    });
+  } catch (err) {
+    console.error('[VTC-SAV-01] Erro ao gerar link de perito:', err.message);
+    res.status(500).json({ error: 'Erro ao gerar link temporário' });
+  }
+});
+
+// Revogar link temporário de perito
+app.post('/api/inspecoes/:id/revogar-link-perito', authMiddleware, async (req, res) => {
+  try {
+    const { rows } = await pool.query(`
+      UPDATE inspecoes_campo
+      SET acesso_token = NULL, acesso_expira_em = NULL, updated_at = NOW()
+      WHERE id = $1
+      RETURNING id
+    `, [req.params.id]);
+    if (!rows.length) return res.status(404).json({ error: 'Inspeção não encontrada' });
+    res.json({ ok: true });
+  } catch (err) {
+    res.status(500).json({ error: 'Erro ao revogar link' });
+  }
+});
+
+// Enviar pendências "RE solicita" direto para o Kanban Técnico
+app.post('/api/inspecoes/:id/enviar-kanban', authMiddleware, async (req, res) => {
+  try {
+    const { rows } = await pool.query('SELECT * FROM inspecoes_campo WHERE id = $1', [req.params.id]);
+    if (!rows.length) return res.status(404).json({ error: 'Inspeção não encontrada' });
+    const insp = rows[0];
+    if (insp.kanban_demanda_id) {
+      return res.json({ already_linked: true, kanban_demanda_id: insp.kanban_demanda_id });
+    }
+
+    const L = (insp.payload && insp.payload.L) || {};
+    const pendCtl = (L.ctl || []).filter(c => c && c.pend === 'RE solicita à empresa')
+      .map(c => `- [Controle/${c.tipo || 'EPI/EPC'}] ${c.funcao || 'Geral'}: ${c.desc || 'Comprovação pendente'}`);
+    const pendQui = (L.qui || []).filter(q => q && q.fds === 'Não, RE solicita')
+      .map(q => `- [FDS Químico] ${q.nome || 'Produto'} (${q.funcao || 'Geral'}): Solicitar FDS à empresa`);
+
+    const listaPend = [...pendCtl, ...pendQui];
+    const descLines = [
+      `Vistoria de Campo SST (PGR/LTCAT + AEP) — ${insp.empresa_nome}`,
+      `CNPJ: ${insp.cnpj || 'Não informado'} | Data da visita: ${insp.data_visita ? String(insp.data_visita).slice(0,10) : '-'}`,
+      `Responsável técnico: ${insp.responsavel_inspecao || '-'}`,
+      `Resumo: ${(L.ghe || []).length} GHEs | ${insp.total_riscos} riscos | ${insp.total_postos_aep} postos AEP | ${listaPend.length} pendência(s) "RE solicita"`,
+      '',
+      listaPend.length ? 'Pendências a solicitar à empresa:\n' + listaPend.join('\n') : 'Sem pendências "RE solicita" marcadas — seguir para elaboração técnica PGR/LTCAT/AEP.'
+    ].join('\n');
+
+    const titulo = `Vistoria SST: ${insp.empresa_nome}${listaPend.length ? ` (${listaPend.length} pendência${listaPend.length > 1 ? 's' : ''})` : ''}`.slice(0, 250);
+    const prioridade = listaPend.length > 0 ? 'alta' : 'media';
+
+    const kRes = await pool.query(`
+      INSERT INTO demandas_kanban (
+        titulo, descricao, empresa_id, origem, tipo_demanda,
+        setor, status, status_coluna, prioridade, responsavel_id, solicitante_nome
+      ) VALUES ($1,$2,$3,'inspecao_campo','inspecao_sst','tecnico','triagem','triagem',$4,$5,$6)
+      RETURNING id
+    `, [titulo, descLines, insp.empresa_id || null, prioridade, req.user.id || null, insp.responsavel_inspecao || req.user.nome || 'Técnico SST']);
+
+    const demandaId = kRes.rows[0].id;
+    await pool.query(
+      `UPDATE inspecoes_campo SET kanban_demanda_id = $1, status = 'enviada_kanban', updated_at = NOW() WHERE id = $2`,
+      [demandaId, insp.id]
+    );
+
+    res.status(201).json({ ok: true, kanban_demanda_id: demandaId });
+  } catch (err) {
+    console.error('[VTC-SAV-01] Erro ao enviar para Kanban:', err.message);
+    res.status(500).json({ error: 'Erro ao criar card no Kanban Técnico' });
+  }
+});
+
+// Acesso Público Isolado (Fail-Closed) para Perito/Técnico Externo via Token Temporário
+app.get('/api/inspecao-publica/:token', async (req, res) => {
+  try {
+    const token = (req.params.token || '').trim();
+    if (!token || token.length < 20) return res.status(403).json({ error: 'Link de acesso inválido.' });
+    const { rows } = await pool.query(`
+      SELECT id, empresa_nome, cnpj, unidade_endereco, data_visita,
+             responsavel_inspecao, acompanhante_empresa, status, modo_relatorio,
+             payload, total_pendencias, total_riscos, total_postos_aep,
+             acesso_expira_em, acesso_perito_nome, updated_at
+      FROM inspecoes_campo
+      WHERE acesso_token = $1 AND acesso_expira_em > NOW()
+    `, [token]);
+    if (!rows.length) return res.status(403).json({ error: 'Este link temporário expirou ou foi revogado pela VitaCare.' });
+    res.json({ inspecao: rows[0] });
+  } catch (err) {
+    res.status(500).json({ error: 'Erro ao validar acesso temporário' });
+  }
+});
+
+app.put('/api/inspecao-publica/:token', async (req, res) => {
+  try {
+    const token = (req.params.token || '').trim();
+    if (!token || token.length < 20) return res.status(403).json({ error: 'Link de acesso inválido.' });
+    const curRes = await pool.query(
+      'SELECT * FROM inspecoes_campo WHERE acesso_token = $1 AND acesso_expira_em > NOW()',
+      [token]
+    );
+    if (!curRes.rows.length) return res.status(403).json({ error: 'Este link temporário expirou ou foi revogado.' });
+    const cur = curRes.rows[0];
+    const { payload, status, modo_relatorio } = req.body || {};
+    const nextPayload = (payload && typeof payload === 'object') ? payload : cur.payload;
+    const meta = (nextPayload && nextPayload.meta) || {};
+    const m = calcularMetricasInspecao(nextPayload);
+    const allowedStatus = ['em_andamento', 'concluida'].includes(status) ? status : cur.status;
+
+    const { rows } = await pool.query(`
+      UPDATE inspecoes_campo SET
+        unidade_endereco = COALESCE($1, unidade_endereco),
+        data_visita = COALESCE(NULLIF($2, '')::date, data_visita),
+        responsavel_inspecao = COALESCE($3, responsavel_inspecao),
+        acompanhante_empresa = COALESCE($4, acompanhante_empresa),
+        status = $5,
+        modo_relatorio = COALESCE($6, modo_relatorio),
+        payload = $7,
+        total_pendencias = $8,
+        total_riscos = $9,
+        total_postos_aep = $10,
+        updated_at = NOW()
+      WHERE id = $11
+      RETURNING id, empresa_nome, status, total_pendencias, total_riscos, total_postos_aep, updated_at
+    `, [
+      meta.unid !== undefined ? meta.unid : cur.unidade_endereco,
+      meta.data || null,
+      meta.resp !== undefined ? meta.resp : cur.responsavel_inspecao,
+      meta.acomp !== undefined ? meta.acomp : cur.acompanhante_empresa,
+      allowedStatus,
+      modo_relatorio || cur.modo_relatorio,
+      JSON.stringify(nextPayload),
+      m.total_pendencias,
+      m.total_riscos,
+      m.total_postos_aep,
+      cur.id
+    ]);
+    res.json({ ok: true, inspecao: rows[0] });
+  } catch (err) {
+    console.error('[VTC-SAV-01] Erro ao salvar inspeção externa:', err.message);
+    res.status(500).json({ error: 'Erro ao salvar dados da inspeção' });
+  }
+});
+
+
+// ==============================================================================
+// [VTC-OUTLOOK-01] CONECTOR IMAP/SMTP, MONITOR DE SLAs & WEBMAIL INTEGRADO
+// ==============================================================================
+const outlookWorker = require('./outlook_sla_worker');
+
+function getOutlookEncKey() {
+  return crypto.createHash('sha256').update(String(JWT_SECRET) + ':vtc-outlook-v1').digest();
+}
+
+function encryptOutlookSecret(plain) {
+  const iv = crypto.randomBytes(12);
+  const cipher = crypto.createCipheriv('aes-256-gcm', getOutlookEncKey(), iv);
+  const enc = Buffer.concat([cipher.update(String(plain), 'utf8'), cipher.final()]);
+  const tag = cipher.getAuthTag();
+  return `${iv.toString('hex')}:${tag.toString('hex')}:${enc.toString('hex')}`;
+}
+
+function decryptOutlookSecret(blob) {
+  if (!blob || !String(blob).includes(':')) return '';
+  const [ivHex, tagHex, dataHex] = String(blob).split(':');
+  const decipher = crypto.createDecipheriv('aes-256-gcm', getOutlookEncKey(), Buffer.from(ivHex, 'hex'));
+  decipher.setAuthTag(Buffer.from(tagHex, 'hex'));
+  return Buffer.concat([decipher.update(Buffer.from(dataHex, 'hex')), decipher.final()]).toString('utf8');
+}
+
+async function garantirSchemaEmailCorporativo() {
+  try {
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS outlook_config (
+        id INTEGER PRIMARY KEY DEFAULT 1,
+        modo_conexao VARCHAR(20) NOT NULL DEFAULT 'imap',
+        tenant_id TEXT DEFAULT '',
+        client_id TEXT DEFAULT '',
+        client_secret_enc TEXT,
+        imap_host VARCHAR(255) NOT NULL DEFAULT 'imap.email.com.br',
+        imap_port INTEGER NOT NULL DEFAULT 993,
+        imap_tls BOOLEAN NOT NULL DEFAULT true,
+        smtp_host VARCHAR(255) NOT NULL DEFAULT 'smtps.email.com.br',
+        smtp_port INTEGER NOT NULL DEFAULT 465,
+        smtp_secure BOOLEAN NOT NULL DEFAULT true,
+        horario_inicio VARCHAR(10) NOT NULL DEFAULT '08:00',
+        horario_fim VARCHAR(10) NOT NULL DEFAULT '18:00',
+        dias_uteis VARCHAR(20) NOT NULL DEFAULT '1,2,3,4,5',
+        whatsapp_alerta VARCHAR(30) NOT NULL DEFAULT '5511946811873',
+        ativo BOOLEAN NOT NULL DEFAULT false,
+        ultimo_teste_em TIMESTAMPTZ,
+        ultimo_teste_ok BOOLEAN,
+        ultimo_teste_msg TEXT,
+        ultima_varredura_em TIMESTAMPTZ,
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      );
+      INSERT INTO outlook_config (id) VALUES (1) ON CONFLICT (id) DO NOTHING;
+      ALTER TABLE outlook_config ADD COLUMN IF NOT EXISTS modo_conexao VARCHAR(20) NOT NULL DEFAULT 'imap';
+      ALTER TABLE outlook_config ADD COLUMN IF NOT EXISTS imap_host VARCHAR(255) NOT NULL DEFAULT 'imap.email.com.br';
+      ALTER TABLE outlook_config ADD COLUMN IF NOT EXISTS imap_port INTEGER NOT NULL DEFAULT 993;
+      ALTER TABLE outlook_config ADD COLUMN IF NOT EXISTS imap_tls BOOLEAN NOT NULL DEFAULT true;
+      ALTER TABLE outlook_config ADD COLUMN IF NOT EXISTS smtp_host VARCHAR(255) NOT NULL DEFAULT 'smtps.email.com.br';
+      ALTER TABLE outlook_config ADD COLUMN IF NOT EXISTS smtp_port INTEGER NOT NULL DEFAULT 465;
+      ALTER TABLE outlook_config ADD COLUMN IF NOT EXISTS smtp_secure BOOLEAN NOT NULL DEFAULT true;
+
+      CREATE TABLE IF NOT EXISTS outlook_caixas (
+        id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+        email VARCHAR(255) UNIQUE NOT NULL,
+        nome_exibicao VARCHAR(150),
+        setor VARCHAR(40) NOT NULL DEFAULT 'comercial',
+        sla_minutos INTEGER NOT NULL DEFAULT 120,
+        ativo BOOLEAN NOT NULL DEFAULT true,
+        imap_password_enc TEXT,
+        imap_host VARCHAR(255),
+        imap_port INTEGER,
+        smtp_host VARCHAR(255),
+        smtp_port INTEGER,
+        ultimo_sync_em TIMESTAMPTZ,
+        ultimo_status_ok BOOLEAN,
+        ultimo_erro TEXT,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      );
+      ALTER TABLE outlook_caixas ADD COLUMN IF NOT EXISTS imap_password_enc TEXT;
+      ALTER TABLE outlook_caixas ADD COLUMN IF NOT EXISTS imap_host VARCHAR(255);
+      ALTER TABLE outlook_caixas ADD COLUMN IF NOT EXISTS imap_port INTEGER;
+      ALTER TABLE outlook_caixas ADD COLUMN IF NOT EXISTS smtp_host VARCHAR(255);
+      ALTER TABLE outlook_caixas ADD COLUMN IF NOT EXISTS smtp_port INTEGER;
+      ALTER TABLE outlook_caixas ADD COLUMN IF NOT EXISTS ultimo_status_ok BOOLEAN;
+      ALTER TABLE outlook_caixas ADD COLUMN IF NOT EXISTS ultimo_erro TEXT;
+
+      CREATE TABLE IF NOT EXISTS outlook_caixa_operadores (
+        caixa_id UUID NOT NULL REFERENCES outlook_caixas(id) ON DELETE CASCADE,
+        operador_id UUID NOT NULL REFERENCES operadores(id) ON DELETE CASCADE,
+        papel VARCHAR(20) NOT NULL DEFAULT 'co_responsavel' CHECK (papel IN ('titular', 'co_responsavel')),
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        PRIMARY KEY (caixa_id, operador_id)
+      );
+      CREATE INDEX IF NOT EXISTS idx_outlook_caixa_op_operador ON outlook_caixa_operadores(operador_id);
+
+      CREATE TABLE IF NOT EXISTS outlook_sla_eventos (
+        id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+        caixa_id UUID NOT NULL REFERENCES outlook_caixas(id) ON DELETE CASCADE,
+        conversation_id VARCHAR(255) NOT NULL,
+        message_id VARCHAR(255),
+        assunto TEXT NOT NULL DEFAULT '(Sem assunto)',
+        remetente_nome VARCHAR(255),
+        remetente_email VARCHAR(255),
+        recebido_em TIMESTAMPTZ NOT NULL,
+        respondido_em TIMESTAMPTZ,
+        sla_minutos_alvo INTEGER NOT NULL DEFAULT 120,
+        tempo_resposta_minutos INTEGER,
+        status_sla VARCHAR(30) NOT NULL DEFAULT 'aguardando',
+        alerta_waha_enviado_em TIMESTAMPTZ,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        UNIQUE (caixa_id, conversation_id)
+      );
+    `);
+    console.log('✅ [VTC-OUTLOOK-01] Schema IMAP/SMTP, Webmail e outlook_caixa_operadores pronto');
+  } catch (err) {
+    console.error('❌ [VTC-OUTLOOK-01] Erro ao inicializar schema de e-mail:', err.message);
+  }
+}
+
+async function listarCaixasComOperadores(apenasOperadorId = null) {
+  const params = [];
+  let joinFilter = '';
+  if (apenasOperadorId) {
+    params.push(apenasOperadorId);
+    joinFilter = `WHERE c.ativo = true AND EXISTS (SELECT 1 FROM outlook_caixa_operadores x WHERE x.caixa_id = c.id AND x.operador_id = $1)`;
+  }
+  const { rows } = await pool.query(`
+    SELECT
+      c.id, c.email, c.nome_exibicao, c.setor, c.sla_minutos, c.ativo,
+      (c.imap_password_enc IS NOT NULL AND c.imap_password_enc <> '') AS has_password,
+      c.imap_host, c.imap_port, c.smtp_host, c.smtp_port,
+      c.ultimo_sync_em, c.ultimo_status_ok, c.ultimo_erro, c.created_at,
+      COALESCE(
+        (SELECT json_agg(
+          json_build_object(
+            'id', o.id,
+            'nome', o.nome,
+            'email', o.email,
+            'setor_padrao', o.setor_padrao,
+            'role', o.role,
+            'papel', co.papel
+          ) ORDER BY CASE WHEN co.papel = 'titular' THEN 0 ELSE 1 END, o.nome
+        )
+        FROM outlook_caixa_operadores co
+        JOIN operadores o ON o.id = co.operador_id
+        WHERE co.caixa_id = c.id),
+        '[]'::json
+      ) AS operadores
+    FROM outlook_caixas c
+    ${joinFilter}
+    ORDER BY c.setor, c.email
+  `, params);
+  return rows;
+}
+
+async function verificarAcessoCaixaWebmail(reqUser, caixaId) {
+  const caixaRes = await pool.query('SELECT * FROM outlook_caixas WHERE id = $1 AND ativo = true', [caixaId]);
+  const caixa = caixaRes.rows[0];
+  if (!caixa) return { allowed: false, status: 404, error: 'Caixa postal não encontrada ou inativa.' };
+
+  if (reqUser.role === 'admin' || reqUser.role === 'supervisor') {
+    return { allowed: true, caixa };
+  }
+
+  const linkRes = await pool.query(
+    'SELECT papel FROM outlook_caixa_operadores WHERE caixa_id = $1 AND operador_id = $2',
+    [caixaId, reqUser.id]
+  );
+  if (!linkRes.rows.length) {
+    return { allowed: false, status: 403, error: 'Você não está associado a esta caixa postal.' };
+  }
+  return { allowed: true, caixa, papel: linkRes.rows[0].papel };
+}
+
+// Configuração & Caixas Monitoradas (Admin)
+app.get('/api/outlook/config', authMiddleware, adminMiddleware, async (req, res) => {
+  try {
+    const cfgRes = await pool.query('SELECT * FROM outlook_config WHERE id = 1');
+    const cfg = cfgRes.rows[0] || {};
+    const caixas = await listarCaixasComOperadores(null);
+    const opsRes = await pool.query(
+      'SELECT id, nome, email, setor_padrao, role, ativo FROM operadores WHERE ativo = true ORDER BY nome ASC'
+    );
+    res.json({
+      config: {
+        modo_conexao: cfg.modo_conexao || 'imap',
+        imap_host: cfg.imap_host || 'imap.email.com.br',
+        imap_port: cfg.imap_port || 993,
+        imap_tls: cfg.imap_tls !== false,
+        smtp_host: cfg.smtp_host || 'smtps.email.com.br',
+        smtp_port: cfg.smtp_port || 465,
+        smtp_secure: cfg.smtp_secure !== false,
+        tenant_id: cfg.tenant_id || '',
+        client_id: cfg.client_id || '',
+        has_client_secret: Boolean(cfg.client_secret_enc),
+        horario_inicio: cfg.horario_inicio || '08:00',
+        horario_fim: cfg.horario_fim || '18:00',
+        dias_uteis: cfg.dias_uteis || '1,2,3,4,5',
+        whatsapp_alerta: cfg.whatsapp_alerta || '5511946811873',
+        ativo: Boolean(cfg.ativo),
+        ultimo_teste_em: cfg.ultimo_teste_em || null,
+        ultimo_teste_ok: cfg.ultimo_teste_ok,
+        ultimo_teste_msg: cfg.ultimo_teste_msg || null,
+        ultima_varredura_em: cfg.ultima_varredura_em || null
+      },
+      caixas,
+      operadores_disponiveis: opsRes.rows
+    });
+  } catch (err) {
+    console.error('[VTC-OUTLOOK-01] Erro GET config:', err.message);
+    res.status(500).json({ error: 'Erro ao carregar configuração de E-mail/Outlook' });
+  }
+});
+
+app.put('/api/outlook/config', authMiddleware, adminMiddleware, async (req, res) => {
+  try {
+    const {
+      modo_conexao, imap_host, imap_port, imap_tls,
+      smtp_host, smtp_port, smtp_secure,
+      tenant_id, client_id, client_secret,
+      horario_inicio, horario_fim, dias_uteis,
+      whatsapp_alerta, ativo
+    } = req.body || {};
+
+    const curRes = await pool.query('SELECT * FROM outlook_config WHERE id = 1');
+    const cur = curRes.rows[0] || {};
+    const nextSecretEnc = (client_secret && String(client_secret).trim())
+      ? encryptOutlookSecret(String(client_secret).trim())
+      : (cur.client_secret_enc || null);
+
+    const { rows } = await pool.query(`
+      UPDATE outlook_config SET
+        modo_conexao = COALESCE(NULLIF($1,''), modo_conexao),
+        imap_host = COALESCE(NULLIF($2,''), imap_host),
+        imap_port = COALESCE($3, imap_port),
+        imap_tls = COALESCE($4, imap_tls),
+        smtp_host = COALESCE(NULLIF($5,''), smtp_host),
+        smtp_port = COALESCE($6, smtp_port),
+        smtp_secure = COALESCE($7, smtp_secure),
+        tenant_id = $8,
+        client_id = $9,
+        client_secret_enc = $10,
+        horario_inicio = COALESCE(NULLIF($11,''), horario_inicio),
+        horario_fim = COALESCE(NULLIF($12,''), horario_fim),
+        dias_uteis = COALESCE(NULLIF($13,''), dias_uteis),
+        whatsapp_alerta = COALESCE(NULLIF($14,''), whatsapp_alerta),
+        ativo = COALESCE($15, ativo),
+        updated_at = NOW()
+      WHERE id = 1
+      RETURNING modo_conexao, imap_host, imap_port, imap_tls, smtp_host, smtp_port, smtp_secure,
+                horario_inicio, horario_fim, dias_uteis, whatsapp_alerta, ativo, updated_at
+    `, [
+      modo_conexao ? String(modo_conexao).trim() : '',
+      imap_host ? String(imap_host).trim() : '',
+      imap_port ? parseInt(imap_port, 10) : null,
+      typeof imap_tls === 'boolean' ? imap_tls : null,
+      smtp_host ? String(smtp_host).trim() : '',
+      smtp_port ? parseInt(smtp_port, 10) : null,
+      typeof smtp_secure === 'boolean' ? smtp_secure : null,
+      tenant_id !== undefined ? String(tenant_id).trim() : (cur.tenant_id || ''),
+      client_id !== undefined ? String(client_id).trim() : (cur.client_id || ''),
+      nextSecretEnc,
+      horario_inicio || '',
+      horario_fim || '',
+      dias_uteis || '',
+      whatsapp_alerta ? String(whatsapp_alerta).replace(/\D/g, '') : '',
+      typeof ativo === 'boolean' ? ativo : null
+    ]);
+    res.json({ ok: true, config: rows[0] });
+  } catch (err) {
+    console.error('[VTC-OUTLOOK-01] Erro PUT config:', err.message);
+    res.status(500).json({ error: 'Erro ao salvar configuração de E-mail/Outlook' });
+  }
+});
+
+// Teste 100% REAL de conexão IMAP + SMTP em todas as caixas configuradas
+app.post('/api/outlook/testar-conexao', authMiddleware, adminMiddleware, async (req, res) => {
+  try {
+    const cfgRes = await pool.query('SELECT * FROM outlook_config WHERE id = 1');
+    const cfg = cfgRes.rows[0] || {};
+    const caixasRes = await pool.query('SELECT * FROM outlook_caixas WHERE ativo = true ORDER BY email');
+    const caixasComSenha = caixasRes.rows.filter(c => Boolean(c.imap_password_enc));
+
+    if (!caixasComSenha.length) {
+      return res.status(400).json({
+        ok: false,
+        error: 'Nenhuma caixa postal possui senha IMAP cadastrada. Informe a senha nas caixas monitoradas antes de testar.'
+      });
+    }
+
+    const resultados = [];
+    for (const cx of caixasComSenha) {
+      try {
+        const conn = outlookWorker.resolveCaixaConexao(cx, cfg, decryptOutlookSecret);
+        const r = await outlookWorker.testarConexaoCaixa(conn);
+        await pool.query(
+          'UPDATE outlook_caixas SET ultimo_status_ok = $1, ultimo_erro = $2 WHERE id = $3',
+          [r.ok, r.error, cx.id]
+        );
+        resultados.push({ email: cx.email, ...r });
+      } catch (e) {
+        await pool.query(
+          'UPDATE outlook_caixas SET ultimo_status_ok = false, ultimo_erro = $1 WHERE id = $2',
+          [e.message, cx.id]
+        );
+        resultados.push({ email: cx.email, ok: false, imapOk: false, smtpOk: false, error: e.message });
+      }
+    }
+
+    const okCount = resultados.filter(r => r.ok).length;
+    const allOk = okCount === resultados.length;
+    const msg = allOk
+      ? `IMAP (993/SSL) + SMTP (465/SSL) validados com sucesso em ${okCount}/${resultados.length} caixa(s).`
+      : `${okCount}/${resultados.length} caixa(s) conectada(s). Falhas: ${resultados.filter(r => !r.ok).map(r => `${r.email} (${r.error})`).join('; ')}`.slice(0, 350);
+
+    await pool.query(
+      'UPDATE outlook_config SET ultimo_teste_em = NOW(), ultimo_teste_ok = $1, ultimo_teste_msg = $2, updated_at = NOW() WHERE id = 1',
+      [allOk, msg]
+    );
+    return res.status(allOk ? 200 : 422).json({ ok: allOk, message: msg, resultados });
+  } catch (err) {
+    console.error('[VTC-OUTLOOK-01] Erro testar-conexao:', err.message);
+    res.status(500).json({ ok: false, error: 'Erro ao testar conexão IMAP/SMTP: ' + err.message });
+  }
+});
+
+// Teste 100% REAL de uma única caixa postal (IMAP + SMTP)
+app.post('/api/outlook/caixas/:id/testar', authMiddleware, adminMiddleware, async (req, res) => {
+  try {
+    const cfgRes = await pool.query('SELECT * FROM outlook_config WHERE id = 1');
+    const cfg = cfgRes.rows[0] || {};
+    const cxRes = await pool.query('SELECT * FROM outlook_caixas WHERE id = $1', [req.params.id]);
+    const cx = cxRes.rows[0];
+    if (!cx) return res.status(404).json({ ok: false, error: 'Caixa não encontrada.' });
+    if (!cx.imap_password_enc) return res.status(400).json({ ok: false, error: 'Cadastre a senha IMAP desta caixa antes de testar.' });
+
+    const conn = outlookWorker.resolveCaixaConexao(cx, cfg, decryptOutlookSecret);
+    const r = await outlookWorker.testarConexaoCaixa(conn);
+    await pool.query(
+      'UPDATE outlook_caixas SET ultimo_status_ok = $1, ultimo_erro = $2 WHERE id = $3',
+      [r.ok, r.error, cx.id]
+    );
+    res.status(r.ok ? 200 : 422).json({
+      ok: r.ok,
+      message: r.ok
+        ? `Conexão IMAP + SMTP validada para ${cx.email} (${r.foldersCount} pastas, Enviados: ${r.sentFolder || 'auto'}).`
+        : `Falha em ${cx.email}: ${r.error}`,
+      detalhes: r
+    });
+  } catch (err) {
+    res.status(500).json({ ok: false, error: err.message });
+  }
+});
+
+// CRUD de Caixas Postais Monitoradas (com senha IMAP criptografada AES-256)
+app.post('/api/outlook/caixas', authMiddleware, adminMiddleware, async (req, res) => {
+  try {
+    const email = String(req.body?.email || '').trim().toLowerCase();
+    const nome_exibicao = String(req.body?.nome_exibicao || '').trim() || email.split('@')[0];
+    const setoresValidos = ['comercial', 'tecnico', 'agendamento', 'atendimento', 'financeiro', 'gestao'];
+    const setor = setoresValidos.includes(req.body?.setor) ? req.body.setor : 'comercial';
+    const sla_minutos = Math.min(Math.max(parseInt(req.body?.sla_minutos || 120, 10) || 120, 15), 2880);
+    const imap_password = req.body?.imap_password ? String(req.body.imap_password).trim() : '';
+    const encPass = imap_password ? encryptOutlookSecret(imap_password) : null;
+
+    if (!email || !email.includes('@')) return res.status(400).json({ error: 'Informe um endereço de e-mail corporativo válido.' });
+
+    const { rows } = await pool.query(`
+      INSERT INTO outlook_caixas (email, nome_exibicao, setor, sla_minutos, ativo, imap_password_enc)
+      VALUES ($1,$2,$3,$4,true,$5)
+      ON CONFLICT (email) DO UPDATE SET
+        nome_exibicao = EXCLUDED.nome_exibicao,
+        setor = EXCLUDED.setor,
+        sla_minutos = EXCLUDED.sla_minutos,
+        imap_password_enc = COALESCE(EXCLUDED.imap_password_enc, outlook_caixas.imap_password_enc),
+        ativo = true
+      RETURNING id, email, nome_exibicao, setor, sla_minutos, ativo,
+                (imap_password_enc IS NOT NULL AND imap_password_enc <> '') AS has_password
+    `, [email, nome_exibicao, setor, sla_minutos, encPass]);
+    res.status(201).json({ caixa: rows[0] });
+  } catch (err) {
+    res.status(500).json({ error: 'Erro ao cadastrar caixa postal: ' + err.message });
+  }
+});
+
+app.put('/api/outlook/caixas/:id', authMiddleware, adminMiddleware, async (req, res) => {
+  try {
+    const { nome_exibicao, setor, sla_minutos, ativo, imap_password, imap_host, imap_port, smtp_host, smtp_port } = req.body || {};
+    const encPass = (imap_password && String(imap_password).trim())
+      ? encryptOutlookSecret(String(imap_password).trim())
+      : null;
+
+    const { rows } = await pool.query(`
+      UPDATE outlook_caixas SET
+        nome_exibicao = COALESCE(NULLIF($1,''), nome_exibicao),
+        setor = COALESCE(NULLIF($2,''), setor),
+        sla_minutos = COALESCE($3, sla_minutos),
+        ativo = COALESCE($4, ativo),
+        imap_password_enc = COALESCE($5, imap_password_enc),
+        imap_host = COALESCE(NULLIF($6,''), imap_host),
+        imap_port = COALESCE($7, imap_port),
+        smtp_host = COALESCE(NULLIF($8,''), smtp_host),
+        smtp_port = COALESCE($9, smtp_port)
+      WHERE id = $10
+      RETURNING id, email, nome_exibicao, setor, sla_minutos, ativo,
+                (imap_password_enc IS NOT NULL AND imap_password_enc <> '') AS has_password,
+                ultimo_sync_em, ultimo_status_ok, ultimo_erro
+    `, [
+      nome_exibicao || '',
+      setor || '',
+      sla_minutos ? parseInt(sla_minutos, 10) : null,
+      typeof ativo === 'boolean' ? ativo : null,
+      encPass,
+      imap_host || '',
+      imap_port ? parseInt(imap_port, 10) : null,
+      smtp_host || '',
+      smtp_port ? parseInt(smtp_port, 10) : null,
+      req.params.id
+    ]);
+    if (!rows.length) return res.status(404).json({ error: 'Caixa não encontrada' });
+    res.json({ caixa: rows[0] });
+  } catch (err) {
+    res.status(500).json({ error: 'Erro ao atualizar caixa postal: ' + err.message });
+  }
+});
+
+// Associação N:N entre Caixa Postal e Operadores do Sistema (Titular + Co-responsáveis)
+app.put('/api/outlook/caixas/:id/operadores', authMiddleware, adminMiddleware, async (req, res) => {
+  const client = await pool.connect();
+  try {
+    const caixaId = req.params.id;
+    const lista = Array.isArray(req.body?.operadores) ? req.body.operadores : [];
+
+    const cxCheck = await client.query('SELECT id FROM outlook_caixas WHERE id = $1', [caixaId]);
+    if (!cxCheck.rows.length) {
+      return res.status(404).json({ error: 'Caixa postal não encontrada.' });
+    }
+
+    await client.query('BEGIN');
+    await client.query('DELETE FROM outlook_caixa_operadores WHERE caixa_id = $1', [caixaId]);
+
+    for (const item of lista) {
+      const opId = typeof item === 'string' ? item : item?.operador_id;
+      if (!opId) continue;
+      const papel = (item?.papel === 'titular') ? 'titular' : 'co_responsavel';
+      await client.query(
+        `INSERT INTO outlook_caixa_operadores (caixa_id, operador_id, papel)
+         VALUES ($1, $2, $3)
+         ON CONFLICT (caixa_id, operador_id) DO UPDATE SET papel = EXCLUDED.papel`,
+        [caixaId, opId, papel]
+      );
+    }
+    await client.query('COMMIT');
+
+    const caixas = await listarCaixasComOperadores(null);
+    const atualizada = caixas.find(c => c.id === caixaId);
+    res.json({ ok: true, caixa: atualizada });
+  } catch (err) {
+    await client.query('ROLLBACK').catch(() => {});
+    console.error('[VTC-OUTLOOK-01] Erro PUT operadores da caixa:', err.message);
+    res.status(500).json({ error: 'Erro ao salvar associação de operadores: ' + err.message });
+  } finally {
+    client.release();
+  }
+});
+
+app.delete('/api/outlook/caixas/:id', authMiddleware, adminMiddleware, async (req, res) => {
+  try {
+    const r = await pool.query('DELETE FROM outlook_caixas WHERE id = $1 RETURNING id', [req.params.id]);
+    if (!r.rows.length) return res.status(404).json({ error: 'Caixa não encontrada' });
+    res.json({ ok: true });
+  } catch (err) {
+    res.status(500).json({ error: 'Erro ao remover caixa postal' });
+  }
+});
+
+// Dashboard Real do Monitor de SLAs Outlook / IMAP
+app.get('/api/outlook/dashboard', authMiddleware, async (req, res) => {
+  try {
+    const { setor, status_sla } = req.query;
+    const isGestor = req.user.role === 'admin' || req.user.role === 'supervisor';
+    const cfgRes = await pool.query(`
+      SELECT modo_conexao, imap_host, imap_port, smtp_host, smtp_port,
+             horario_inicio, horario_fim, whatsapp_alerta, ativo,
+             ultimo_teste_em, ultimo_teste_ok, ultimo_teste_msg, ultima_varredura_em
+      FROM outlook_config WHERE id = 1
+    `);
+    const cfg = cfgRes.rows[0] || {};
+    const caixas = await listarCaixasComOperadores(isGestor ? null : req.user.id);
+    const caixasComSenha = caixas.filter(c => c.has_password).length;
+
+    const conds = [];
+    const params = [];
+    if (!isGestor) {
+      params.push(req.user.id);
+      conds.push(`EXISTS (SELECT 1 FROM outlook_caixa_operadores co WHERE co.caixa_id = c.id AND co.operador_id = $${params.length})`);
+    }
+    if (setor && setor !== 'todos') {
+      params.push(setor);
+      conds.push(`c.setor = $${params.length}`);
+    }
+    if (status_sla && status_sla !== 'todos') {
+      params.push(status_sla);
+      conds.push(`e.status_sla = $${params.length}`);
+    }
+    const whereSql = conds.length ? `WHERE ${conds.join(' AND ')}` : '';
+    const evRes = await pool.query(`
+      SELECT e.*, c.email AS caixa_email, c.nome_exibicao AS caixa_nome, c.setor AS caixa_setor,
+        COALESCE(
+          (SELECT string_agg(o.nome, ', ' ORDER BY CASE WHEN co.papel = 'titular' THEN 0 ELSE 1 END, o.nome)
+           FROM outlook_caixa_operadores co JOIN operadores o ON o.id = co.operador_id
+           WHERE co.caixa_id = c.id),
+          ''
+        ) AS responsaveis_nomes
+      FROM outlook_sla_eventos e
+      JOIN outlook_caixas c ON c.id = e.caixa_id
+      ${whereSql}
+      ORDER BY e.recebido_em DESC
+      LIMIT 100
+    `, params);
+
+    const kpiParams = [];
+    const kpiFilter = isGestor
+      ? ''
+      : (kpiParams.push(req.user.id), `AND EXISTS (SELECT 1 FROM outlook_caixa_operadores co WHERE co.caixa_id = outlook_sla_eventos.caixa_id AND co.operador_id = $1)`);
+
+    const kpiRes = await pool.query(`
+      SELECT
+        COUNT(*)::int AS total_eventos,
+        COUNT(*) FILTER (WHERE status_sla = 'estourado')::int AS estourados,
+        COUNT(*) FILTER (WHERE status_sla = 'aguardando')::int AS aguardando,
+        COUNT(*) FILTER (WHERE status_sla IN ('respondido_no_prazo', 'no_prazo'))::int AS no_prazo,
+        COUNT(*) FILTER (WHERE status_sla = 'respondido_com_atraso')::int AS respondidos_atraso,
+        COALESCE(ROUND(AVG(tempo_resposta_minutos) FILTER (WHERE tempo_resposta_minutos IS NOT NULL)), 0)::int AS tempo_medio_min
+      FROM outlook_sla_eventos
+      WHERE recebido_em >= NOW() - INTERVAL '30 days'
+      ${kpiFilter}
+    `, kpiParams);
+    const k = kpiRes.rows[0] || { total_eventos: 0, estourados: 0, aguardando: 0, no_prazo: 0, respondidos_atraso: 0, tempo_medio_min: 0 };
+    const avaliados = k.no_prazo + k.estourados + k.respondidos_atraso;
+    k.taxa_cumprimento_pct = avaliados > 0 ? Math.round((k.no_prazo / avaliados) * 100) : null;
+
+    res.json({
+      configurado: caixasComSenha > 0,
+      caixas_com_senha: caixasComSenha,
+      ativo: Boolean(cfg.ativo),
+      status_conexao: {
+        modo_conexao: cfg.modo_conexao || 'imap',
+        imap_host: cfg.imap_host || 'imap.email.com.br',
+        smtp_host: cfg.smtp_host || 'smtps.email.com.br',
+        ultimo_teste_em: cfg.ultimo_teste_em || null,
+        ultimo_teste_ok: cfg.ultimo_teste_ok,
+        ultimo_teste_msg: cfg.ultimo_teste_msg || null,
+        ultima_varredura_em: cfg.ultima_varredura_em || null,
+        horario_comercial: `${cfg.horario_inicio || '08:00'} às ${cfg.horario_fim || '18:00'}`,
+        whatsapp_alerta: cfg.whatsapp_alerta || '5511946811873'
+      },
+      kpis: k,
+      caixas,
+      eventos: evRes.rows
+    });
+  } catch (err) {
+    console.error('[VTC-OUTLOOK-01] Erro GET dashboard:', err.message);
+    res.status(500).json({ error: 'Erro ao carregar Monitor de SLAs de E-mail' });
+  }
+});
+
+// Disparar varredura manual do Monitor IMAP (Admin)
+app.post('/api/outlook/executar-varredura', authMiddleware, adminMiddleware, async (req, res) => {
+  try {
+    const resultado = await outlookWorker.executarVarreduraOutlook(pool, decryptOutlookSecret, {
+      wahaUrl: WAHA_URL,
+      wahaApiKey: WAHA_API_KEY
+    });
+    res.json(resultado);
+  } catch (err) {
+    console.error('[VTC-OUTLOOK-01] Erro executar-varredura:', err.message);
+    res.status(500).json({ executada: false, error: err.message });
+  }
+});
+
+// ==============================================================================
+// [VTC-WEBMAIL-01] WEBMAIL CORPORATIVO INTEGRADO (IMAP LEITURA + SMTP ENVIO)
+// ==============================================================================
+
+// Lista apenas as caixas associadas ao operador logado (ou todas para admin/supervisor)
+app.get('/api/webmail/caixas', authMiddleware, async (req, res) => {
+  try {
+    const isGestor = req.user.role === 'admin' || req.user.role === 'supervisor';
+    const caixas = await listarCaixasComOperadores(isGestor ? null : req.user.id);
+    res.json({
+      caixas: caixas.filter(c => c.ativo),
+      is_gestor: isGestor
+    });
+  } catch (err) {
+    console.error('[VTC-WEBMAIL-01] Erro listar caixas:', err.message);
+    res.status(500).json({ error: 'Erro ao carregar caixas de e-mail vinculadas.' });
+  }
+});
+
+// Lista mensagens reais via IMAP de uma caixa autorizada
+app.get('/api/webmail/caixas/:caixaId/mensagens', authMiddleware, async (req, res) => {
+  try {
+    const acesso = await verificarAcessoCaixaWebmail(req.user, req.params.caixaId);
+    if (!acesso.allowed) return res.status(acesso.status).json({ error: acesso.error });
+
+    const cfgRes = await pool.query('SELECT * FROM outlook_config WHERE id = 1');
+    const cfg = cfgRes.rows[0] || {};
+    const conn = outlookWorker.resolveCaixaConexao(acesso.caixa, cfg, decryptOutlookSecret);
+
+    const data = await outlookWorker.listarMensagensImap(conn, {
+      folder: req.query.folder || 'INBOX',
+      limit: req.query.limit || 30,
+      search: req.query.q || ''
+    });
+    res.json(data);
+  } catch (err) {
+    console.error('[VTC-WEBMAIL-01] Erro listar mensagens IMAP:', err.message);
+    res.status(500).json({ error: 'Erro ao consultar IMAP: ' + (err.responseText || err.message) });
+  }
+});
+
+// Lê uma mensagem completa via IMAP (texto + HTML + lista de anexos)
+app.get('/api/webmail/caixas/:caixaId/mensagens/:uid', authMiddleware, async (req, res) => {
+  try {
+    const acesso = await verificarAcessoCaixaWebmail(req.user, req.params.caixaId);
+    if (!acesso.allowed) return res.status(acesso.status).json({ error: acesso.error });
+
+    const cfgRes = await pool.query('SELECT * FROM outlook_config WHERE id = 1');
+    const cfg = cfgRes.rows[0] || {};
+    const conn = outlookWorker.resolveCaixaConexao(acesso.caixa, cfg, decryptOutlookSecret);
+
+    const mensagem = await outlookWorker.lerMensagemImap(conn, {
+      folder: req.query.folder || 'INBOX',
+      uid: req.params.uid
+    });
+    res.json({ mensagem });
+  } catch (err) {
+    console.error('[VTC-WEBMAIL-01] Erro ler mensagem IMAP:', err.message);
+    res.status(500).json({ error: 'Erro ao abrir e-mail: ' + (err.responseText || err.message) });
+  }
+});
+
+// Download real de anexo de e-mail via IMAP
+app.get('/api/webmail/caixas/:caixaId/mensagens/:uid/anexos/:index', authMiddleware, async (req, res) => {
+  try {
+    const acesso = await verificarAcessoCaixaWebmail(req.user, req.params.caixaId);
+    if (!acesso.allowed) return res.status(acesso.status).json({ error: acesso.error });
+
+    const cfgRes = await pool.query('SELECT * FROM outlook_config WHERE id = 1');
+    const cfg = cfgRes.rows[0] || {};
+    const conn = outlookWorker.resolveCaixaConexao(acesso.caixa, cfg, decryptOutlookSecret);
+
+    const att = await outlookWorker.baixarAnexoImap(conn, {
+      folder: req.query.folder || 'INBOX',
+      uid: req.params.uid,
+      index: req.params.index
+    });
+    res.setHeader('Content-Type', att.contentType);
+    res.setHeader('Content-Disposition', `attachment; filename="${encodeURIComponent(att.filename)}"`);
+    res.send(att.content);
+  } catch (err) {
+    console.error('[VTC-WEBMAIL-01] Erro baixar anexo IMAP:', err.message);
+    res.status(500).json({ error: 'Erro ao baixar anexo: ' + err.message });
+  }
+});
+
+// Envia novo e-mail ou resposta real via SMTP + sincroniza pasta Sent + atualiza SLA
+app.post('/api/webmail/caixas/:caixaId/enviar', authMiddleware, async (req, res) => {
+  try {
+    const acesso = await verificarAcessoCaixaWebmail(req.user, req.params.caixaId);
+    if (!acesso.allowed) return res.status(acesso.status).json({ error: acesso.error });
+
+    const cfgRes = await pool.query('SELECT * FROM outlook_config WHERE id = 1');
+    const cfg = cfgRes.rows[0] || {};
+    const conn = outlookWorker.resolveCaixaConexao(acesso.caixa, cfg, decryptOutlookSecret);
+
+    const { to, cc, subject, text, html, in_reply_to, references, reply_folder, reply_uid } = req.body || {};
+    const result = await outlookWorker.enviarEmailSmtp(conn, {
+      to, cc, subject, text, html,
+      inReplyTo: in_reply_to,
+      references,
+      replyFolder: reply_folder,
+      replyUid: reply_uid,
+      operatorName: req.user.nome || req.user.email
+    });
+
+    // Atualiza SLA em tempo real se for resposta a um evento monitorado
+    if (in_reply_to) {
+      const evRes = await pool.query(
+        'SELECT id, recebido_em, sla_minutos_alvo FROM outlook_sla_eventos WHERE caixa_id = $1 AND message_id = $2',
+        [acesso.caixa.id, in_reply_to]
+      );
+      if (evRes.rows.length) {
+        const ev = evRes.rows[0];
+        const agora = new Date();
+        const tempoMin = outlookWorker.calcularMinutosUteis(
+          ev.recebido_em, agora, cfg.horario_inicio, cfg.horario_fim, cfg.dias_uteis
+        );
+        const st = tempoMin <= (ev.sla_minutos_alvo || 120) ? 'respondido_no_prazo' : 'respondido_com_atraso';
+        await pool.query(
+          'UPDATE outlook_sla_eventos SET respondido_em = $1, tempo_resposta_minutos = $2, status_sla = $3, updated_at = NOW() WHERE id = $4',
+          [agora, tempoMin, st, ev.id]
+        );
+      }
+    }
+
+    res.json(result);
+  } catch (err) {
+    console.error('[VTC-WEBMAIL-01] Erro enviar SMTP:', err.message);
+    res.status(500).json({ error: 'Erro ao enviar e-mail via SMTP: ' + (err.response || err.message) });
+  }
+});
+
+// Converte qualquer e-mail em card no Kanban atribuído ao titular da caixa
+app.post('/api/webmail/caixas/:caixaId/criar-demanda', authMiddleware, async (req, res) => {
+  try {
+    const acesso = await verificarAcessoCaixaWebmail(req.user, req.params.caixaId);
+    if (!acesso.allowed) return res.status(acesso.status).json({ error: acesso.error });
+
+    const { assunto, remetente_nome, remetente_email, resumo, prioridade } = req.body || {};
+    if (!assunto) return res.status(400).json({ error: 'Assunto do e-mail é obrigatório.' });
+
+    // Mapeia setor da caixa para os 3 setores canônicos do Kanban
+    const setorMap = {
+      comercial: 'comercial',
+      financeiro: 'comercial',
+      tecnico: 'tecnico',
+      agendamento: 'agendamento',
+      atendimento: 'agendamento'
+    };
+    const setorKanban = setorMap[acesso.caixa.setor] || 'comercial';
+    const prio = ['baixa', 'media', 'alta', 'urgente'].includes(prioridade) ? prioridade : 'media';
+
+    // Titular da caixa ou operador atual
+    const titRes = await pool.query(
+      `SELECT operador_id FROM outlook_caixa_operadores WHERE caixa_id = $1 ORDER BY CASE WHEN papel = 'titular' THEN 0 ELSE 1 END LIMIT 1`,
+      [acesso.caixa.id]
+    );
+    const responsavelId = titRes.rows[0]?.operador_id || req.user.id;
+
+    const descricao = [
+      `Origem: Webmail (${acesso.caixa.email})`,
+      `Remetente: ${remetente_nome || ''} <${remetente_email || ''}>`,
+      '',
+      String(resumo || '').slice(0, 2000)
+    ].join('\n');
+
+    const { rows } = await pool.query(`
+      INSERT INTO demandas_kanban (
+        titulo, descricao, origem, tipo_demanda, setor, status, prioridade,
+        responsavel_id, solicitante_nome, solicitante_contato
+      )
+      VALUES ($1, $2, 'email_outlook', 'conector_outlook', $3, 'triagem', $4, $5, $6, $7)
+      RETURNING *
+    `, [
+      `[E-mail] ${String(assunto).slice(0, 230)}`,
+      descricao,
+      setorKanban,
+      prio,
+      responsavelId,
+      String(remetente_nome || remetente_email || 'Cliente').slice(0, 140),
+      String(remetente_email || '').slice(0, 50)
+    ]);
+
+    res.status(201).json({ demanda: rows[0] });
+  } catch (err) {
+    console.error('[VTC-WEBMAIL-01] Erro criar demanda do e-mail:', err.message);
+    res.status(500).json({ error: 'Erro ao criar demanda no Kanban: ' + err.message });
+  }
+});
+
 // Fallback para SPA
 app.get('*', (req, res) => {
   res.sendFile(path.join(__dirname, 'public', 'index.html'));
 });
 
 // Inicialização
-app.listen(PORT, '0.0.0.0', () => {
+async function garantirTabelaTransferenciasSeletivas() {
+  try {
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS transferencias_seletivas (
+        id SERIAL PRIMARY KEY,
+        conversa_id UUID NOT NULL REFERENCES conversas_whatsapp(id) ON DELETE CASCADE,
+        setor_origem VARCHAR(50) NOT NULL,
+        setor_destino VARCHAR(50) NOT NULL,
+        operador_id UUID REFERENCES operadores(id) ON DELETE SET NULL,
+        modo_historico VARCHAR(20) NOT NULL DEFAULT 'seletivo',
+        mensagens_liberadas_ids UUID[] NOT NULL DEFAULT '{}',
+        nota_interna TEXT NOT NULL DEFAULT '',
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      );
+      CREATE INDEX IF NOT EXISTS idx_transf_seletivas_conv_setor
+        ON transferencias_seletivas (conversa_id, setor_destino, created_at DESC);
+    `);
+    console.log('✅ [VTC-ROUTING-01] Tabela transferencias_seletivas (UUID) pronta');
+  } catch (err) {
+    console.error('❌ [VTC-ROUTING-01] Erro ao inicializar transferencias_seletivas:', err.message);
+  }
+}
+
+// Agendador automático de varredura IMAP de SLA a cada 15 minutos quando ativo=true
+let varreduraEmAndamento = false;
+function iniciarAgendadorOutlook() {
+  setInterval(async () => {
+    if (varreduraEmAndamento) return;
+    try {
+      const cfgRes = await pool.query('SELECT ativo FROM outlook_config WHERE id = 1');
+      if (!cfgRes.rows[0]?.ativo) return;
+      varreduraEmAndamento = true;
+      const r = await outlookWorker.executarVarreduraOutlook(pool, decryptOutlookSecret, {
+        wahaUrl: WAHA_URL,
+        wahaApiKey: WAHA_API_KEY
+      });
+      if (r.executada) {
+        console.log(`📬 [VTC-OUTLOOK-01] Varredura automática: ${r.caixas_processadas} caixa(s), ${r.eventos_atualizados} threads, ${r.alertas_enviados} alertas WAHA.`);
+      }
+    } catch (err) {
+      console.error('❌ [VTC-OUTLOOK-01] Erro no agendador automático:', err.message);
+    } finally {
+      varreduraEmAndamento = false;
+    }
+  }, 15 * 60 * 1000);
+}
+
+app.listen(PORT, '0.0.0.0', async () => {
   console.log(`[VitaCare Central Atendimento] Rodando na porta ${PORT}`);
   console.log(`[Soberano Mode]: Conectado ao PostgreSQL em ${process.env.PGHOST || '127.0.0.1'}:${process.env.PGPORT || '5432'}`);
+  await garantirTabelaTransferenciasSeletivas();
+  await garantirSchemaEmailCorporativo();
+  iniciarAgendadorOutlook();
 });

@@ -108,21 +108,6 @@ document.addEventListener('DOMContentLoaded', () => {
   if (formDemanda) {
     formDemanda.addEventListener('submit', tratarSubmitDemanda);
   }
-
-  // Monitoramento de Scroll do Chat (Evita puxar a tela se o operador rolou manualmente para cima)
-  const msgContainer = document.getElementById('mensagens-container');
-  if (msgContainer) {
-    msgContainer.addEventListener('scroll', () => {
-      const tempoAposAbertura = Date.now() - chatCarregandoTimestamp;
-      if (tempoAposAbertura < 1500) {
-        usuarioRolarManual = false;
-        return;
-      }
-      const distanciaDoFim = msgContainer.scrollHeight - msgContainer.scrollTop - msgContainer.clientHeight;
-      // Usuário só é considerado em leitura de histórico anterior se subiu mais de 250px
-      usuarioRolarManual = distanciaDoFim > 250;
-    }, { passive: true });
-  }
 });
 
 // ------------------------------------------------------------------------------
@@ -152,45 +137,74 @@ function iniciarApp() {
   if (window.feather) feather.replace();
 }
 
+function obterAbasPermitidas() {
+  if (!usuario) return ['chat'];
+  if (usuario.role === 'admin') {
+    return ['chat', 'email', 'kanban', 'clientes', 'inspecoes', 'waha', 'admin'];
+  }
+  const setor = usuario.setor_padrao || 'comercial';
+  if (setor === 'tecnico') {
+    return ['chat', 'email', 'kanban', 'clientes', 'inspecoes'];
+  }
+  // comercial e agendamento
+  return ['chat', 'email', 'kanban', 'clientes'];
+}
+
+function abaPermitida(aba) {
+  return obterAbasPermitidas().includes(aba);
+}
+
+function toggleMenuLateral() {
+  const sidebar = document.getElementById('app-sidebar');
+  const backdrop = document.getElementById('sidebar-backdrop');
+  if (!sidebar) return;
+  const aberto = !sidebar.classList.contains('-translate-x-full');
+  if (aberto) {
+    fecharMenuLateral();
+  } else {
+    sidebar.classList.remove('-translate-x-full');
+    if (backdrop) backdrop.classList.remove('hidden');
+  }
+}
+
+function fecharMenuLateral() {
+  const sidebar = document.getElementById('app-sidebar');
+  const backdrop = document.getElementById('sidebar-backdrop');
+  if (sidebar) sidebar.classList.add('-translate-x-full');
+  if (backdrop) backdrop.classList.add('hidden');
+}
+
 function aplicarControleAcesso() {
   const isAdmin = usuario && usuario.role === 'admin';
   const setorPadrao = usuario ? usuario.setor_padrao : 'comercial';
+  const permitidas = obterAbasPermitidas();
 
-  // 1. Controle dos Botões de Gestão da Diretoria (WhatsApp e Admin)
-  const navBtnWaha = document.getElementById('nav-btn-waha');
-  if (navBtnWaha) {
-    if (isAdmin) {
-      navBtnWaha.classList.remove('hidden');
+  // 1. Controle Estrito de Visibilidade dos Botões de Navegação no Menu Lateral
+  const mapaBotoes = {
+    chat: document.getElementById('nav-btn-chat'),
+    email: document.getElementById('nav-btn-email'),
+    kanban: document.getElementById('nav-btn-kanban'),
+    clientes: document.getElementById('nav-btn-clientes'),
+    inspecoes: document.getElementById('nav-btn-inspecoes'),
+    waha: document.getElementById('nav-btn-waha'),
+    admin: document.getElementById('nav-btn-admin')
+  };
+
+  Object.entries(mapaBotoes).forEach(([aba, btn]) => {
+    if (!btn) return;
+    if (permitidas.includes(aba)) {
+      btn.classList.remove('hidden');
     } else {
-      navBtnWaha.classList.add('hidden');
+      btn.classList.add('hidden');
     }
-  }
+  });
 
-  const navBtnAdmin = document.getElementById('nav-btn-admin');
-  if (navBtnAdmin) {
-    if (isAdmin) {
-      navBtnAdmin.classList.remove('hidden');
+  const grupoAdmin = document.getElementById('sidebar-group-admin');
+  if (grupoAdmin) {
+    if (permitidas.includes('waha') || permitidas.includes('admin')) {
+      grupoAdmin.classList.remove('hidden');
     } else {
-      navBtnAdmin.classList.add('hidden');
-    }
-  }
-
-  // Mobile Bottom Tab Bar
-  const mobileBtnWaha = document.getElementById('mobile-nav-btn-waha');
-  if (mobileBtnWaha) {
-    if (isAdmin) {
-      mobileBtnWaha.classList.remove('hidden');
-    } else {
-      mobileBtnWaha.classList.add('hidden');
-    }
-  }
-
-  const mobileBtnAdmin = document.getElementById('mobile-nav-btn-admin');
-  if (mobileBtnAdmin) {
-    if (isAdmin) {
-      mobileBtnAdmin.classList.remove('hidden');
-    } else {
-      mobileBtnAdmin.classList.add('hidden');
+      grupoAdmin.classList.add('hidden');
     }
   }
 
@@ -283,6 +297,12 @@ async function tratarSubmitLogin(e) {
       throw new Error(data.error || 'Falha ao autenticar');
     }
 
+    if (data.redirect_portal && data.token) {
+      localStorage.setItem('vitacare_portal_token', data.token);
+      window.location.href = `${API_BASE}/portal`;
+      return;
+    }
+
     token = data.token;
     usuarioReal = data.usuario;
     localStorage.setItem('vitacare_token', token);
@@ -314,65 +334,83 @@ function realizarLogout() {
 // ------------------------------------------------------------------------------
 // NAVEGAÇÃO ENTRE ABAS PRINCIPAIS
 // ------------------------------------------------------------------------------
+function irParaInicio() {
+  if (typeof fecharModalEditarEmpresa === 'function') fecharModalEditarEmpresa();
+  if (typeof fecharModalColaborador === 'function') fecharModalColaborador();
+  if (typeof fecharModalEventoCalendario === 'function') fecharModalEventoCalendario();
+  if (typeof fecharModalClienteDetalhes === 'function') fecharModalClienteDetalhes();
+  if (typeof fecharModalNovaInspecao === 'function') fecharModalNovaInspecao();
+  trocarAbaPrincipal('chat');
+}
+
 function trocarAbaPrincipal(aba) {
-  const btnChat = document.getElementById('nav-btn-chat');
-  const btnKanban = document.getElementById('nav-btn-kanban');
-  const btnClientes = document.getElementById('nav-btn-clientes');
-  const btnAdmin = document.getElementById('nav-btn-admin');
+  if (!abaPermitida(aba)) {
+    aba = 'chat';
+  }
+
+  fecharMenuLateral();
+
+  const botoes = {
+    chat: document.getElementById('nav-btn-chat'),
+    email: document.getElementById('nav-btn-email'),
+    kanban: document.getElementById('nav-btn-kanban'),
+    clientes: document.getElementById('nav-btn-clientes'),
+    inspecoes: document.getElementById('nav-btn-inspecoes'),
+    admin: document.getElementById('nav-btn-admin')
+  };
+
   const secChat = document.getElementById('chat-section');
+  const secEmail = document.getElementById('email-section');
   const secKanban = document.getElementById('kanban-section');
   const secClientes = document.getElementById('clientes-section');
+  const secInspecoes = document.getElementById('inspecoes-section');
   const secAdmin = document.getElementById('admin-section');
 
-  // Mobile Bottom Tab Bar Buttons
-  const mBtnChat = document.getElementById('mobile-nav-btn-chat');
-  const mBtnKanban = document.getElementById('mobile-nav-btn-kanban');
-  const mBtnClientes = document.getElementById('mobile-nav-btn-clientes');
-  const mBtnWaha = document.getElementById('mobile-nav-btn-waha');
-  const mBtnAdmin = document.getElementById('mobile-nav-btn-admin');
+  const permitidas = obterAbasPermitidas();
 
-  // Reset classes dos botões desktop
-  [btnChat, btnKanban, btnClientes, btnAdmin].forEach(btn => {
-    if (btn) {
-      btn.className = 'px-4 py-2 rounded-xl text-xs font-medium text-[#86868b] hover:text-[#1d1d1f] hover:bg-white/50 transition-all flex items-center gap-2';
+  const classeInativa = 'w-full px-3 py-2.5 rounded-xl text-xs font-medium text-[#515154] hover:text-[#1d1d1f] hover:bg-[#f5f5f7] transition-all flex items-center gap-3';
+  const classeAtiva = 'w-full px-3 py-2.5 rounded-xl text-xs font-semibold transition-all flex items-center gap-3 bg-blue-50/90 text-[#0071e3] shadow-2xs';
+  const classeAtivaAdmin = 'w-full px-3 py-2.5 rounded-xl text-xs font-semibold transition-all flex items-center gap-3 bg-amber-50 text-amber-800 shadow-2xs';
+
+  // Reset classes preservando estritamente a visibilidade (hidden) por permissão
+  Object.entries(botoes).forEach(([key, btn]) => {
+    if (!btn) return;
+    const permitido = permitidas.includes(key);
+    if (!permitido) {
+      btn.className = `${classeInativa} hidden`;
+      return;
     }
-  });
-
-  // Reset classes dos botões mobile
-  [mBtnChat, mBtnKanban, mBtnClientes, mBtnWaha, mBtnAdmin].forEach(btn => {
-    if (btn) {
-      btn.className = 'flex flex-col items-center justify-center py-1 px-2.5 rounded-xl text-[#86868b] font-medium transition-all';
+    if (key === aba) {
+      btn.className = (key === 'admin') ? classeAtivaAdmin : classeAtiva;
+    } else {
+      btn.className = classeInativa;
     }
   });
 
   // Oculta todas as seções
   secChat.classList.add('hidden');
+  if (secEmail) secEmail.classList.add('hidden');
   secKanban.classList.add('hidden');
   if (secClientes) secClientes.classList.add('hidden');
+  if (secInspecoes) secInspecoes.classList.add('hidden');
   if (secAdmin) secAdmin.classList.add('hidden');
 
   if (aba === 'chat') {
-    if (btnChat) btnChat.className = 'px-4 py-2 rounded-xl text-xs font-semibold transition-all flex items-center gap-2 bg-white text-[#1d1d1f] shadow-xs';
-    if (mBtnChat) mBtnChat.className = 'flex flex-col items-center justify-center py-1 px-2.5 rounded-xl text-[#0071e3] font-bold transition-all';
     secChat.classList.remove('hidden');
     carregarConversas();
+  } else if (aba === 'email') {
+    if (secEmail) secEmail.classList.remove('hidden');
+    if (window.carregarWebmail) window.carregarWebmail();
   } else if (aba === 'kanban') {
-    if (btnKanban) btnKanban.className = 'px-4 py-2 rounded-xl text-xs font-semibold transition-all flex items-center gap-2 bg-white text-[#1d1d1f] shadow-xs';
-    if (mBtnKanban) mBtnKanban.className = 'flex flex-col items-center justify-center py-1 px-2.5 rounded-xl text-[#0071e3] font-bold transition-all';
     secKanban.classList.remove('hidden');
     carregarKanban();
   } else if (aba === 'clientes') {
-    if (btnClientes) btnClientes.className = 'px-4 py-2 rounded-xl text-xs font-semibold transition-all flex items-center gap-2 bg-white text-[#1d1d1f] shadow-xs';
-    if (mBtnClientes) mBtnClientes.className = 'flex flex-col items-center justify-center py-1 px-2.5 rounded-xl text-[#0071e3] font-bold transition-all';
     if (secClientes) secClientes.classList.remove('hidden');
     carregarClientes();
+  } else if (aba === 'inspecoes') {
+    if (secInspecoes) secInspecoes.classList.remove('hidden');
+    if (window.carregarInspecoesCampo) window.carregarInspecoesCampo();
   } else if (aba === 'admin') {
-    if (usuario && usuario.role !== 'admin') {
-      alert('Acesso restrito à Diretoria Executiva');
-      return trocarAbaPrincipal('chat');
-    }
-    if (btnAdmin) btnAdmin.className = 'px-4 py-2 rounded-xl text-xs font-semibold transition-all flex items-center gap-2 bg-white text-amber-800 shadow-xs';
-    if (mBtnAdmin) mBtnAdmin.className = 'flex flex-col items-center justify-center py-1 px-2.5 rounded-xl text-amber-600 font-bold transition-all';
     if (secAdmin) secAdmin.classList.remove('hidden');
     carregarDashboardAdmin();
   }
@@ -540,15 +578,23 @@ function atualizarCabecalhoChat(conv) {
   if (nomeEl) nomeEl.textContent = nomeExibicao;
   if (telEl) telEl.textContent = formatarIdentificadorContato(conv.chat_id);
 
+  window.conversaAtivaEmpresaId = conv.empresa_id || null;
+  const empBtn = document.getElementById('active-chat-empresa-btn');
+  const empEditBtn = document.getElementById('active-chat-empresa-editar-btn');
+
   if (empEl) {
-    if (conv.nome_fantasia || conv.razao_social) {
+    if (conv.empresa_id && (conv.nome_fantasia || conv.razao_social)) {
       empEl.textContent = conv.nome_fantasia || conv.razao_social;
       empEl.parentElement.classList.add('text-slate-800');
       empEl.parentElement.classList.remove('text-[#0071e3]');
+      if (empBtn) empBtn.title = 'Clique para abrir a tela do cliente';
+      if (empEditBtn) empEditBtn.classList.remove('hidden');
     } else {
       empEl.textContent = '+ Vincular Empresa';
       empEl.parentElement.classList.remove('text-slate-800');
       empEl.parentElement.classList.add('text-[#0071e3]');
+      if (empBtn) empBtn.title = 'Clique para vincular a uma empresa cliente';
+      if (empEditBtn) empEditBtn.classList.add('hidden');
     }
   }
 
@@ -653,9 +699,6 @@ async function selecionarConversa(id) {
 
   // Polling de mensagens da conversa ativa
   if (mensagensPolling) clearInterval(mensagensPolling);
-  ultimoHashMensagens = '';
-  usuarioRolarManual = false;
-  chatCarregandoTimestamp = Date.now();
   await carregarMensagens(id, true);
   mensagensPolling = setInterval(() => carregarMensagens(id, false), 2500);
 
@@ -692,6 +735,7 @@ async function carregarMensagens(conversaId, forcarScrollBottom = false) {
     if (!res.ok) return;
 
     const mensagens = await res.json();
+    window.mensagensAtivasCache = Array.isArray(mensagens) ? mensagens : [];
     renderizarMensagens(mensagens, forcarScrollBottom);
   } catch (err) {
     console.error('Erro ao carregar mensagens:', err);
@@ -720,31 +764,6 @@ let audioChunks = [];
 let recordingStartTime = null;
 let recordingTimer = null;
 
-let ultimoHashMensagens = '';
-let usuarioRolarManual = false;
-let chatCarregandoTimestamp = 0;
-
-function rolarChatParaFinal(suave = false) {
-  const container = document.getElementById('mensagens-container');
-  if (!container) return;
-  if (suave) {
-    container.scrollTo({ top: container.scrollHeight + 1000, behavior: 'smooth' });
-  } else {
-    container.scrollTop = container.scrollHeight + 1000;
-  }
-}
-
-function rolarChatSeProximoDoFim() {
-  const container = document.getElementById('mensagens-container');
-  if (!container) return;
-  const tempoAposAbertura = Date.now() - chatCarregandoTimestamp;
-  const distanciaDoFim = container.scrollHeight - container.scrollTop - container.clientHeight;
-  // Se estiver nos primeiros 2.5s após abrir a conversa OU o usuário estiver próximo ao fim (< 250px), ancora ao final
-  if (tempoAposAbertura < 2500 || distanciaDoFim < 250 || !usuarioRolarManual) {
-    container.scrollTop = container.scrollHeight + 1000;
-  }
-}
-
 function renderizarCardAudio(m, isOut) {
   const audioId = `audio-${m.id || Math.random().toString(36).substring(7)}`;
   const bgButton = isOut ? 'bg-white/20 hover:bg-white/30 text-white' : 'bg-blue-50 hover:bg-blue-100 text-[#0071e3]';
@@ -767,7 +786,7 @@ function renderizarCardAudio(m, isOut) {
           <span>Mensagem de voz</span>
         </div>
       </div>
-      ${m.midia_url ? `<audio id="${audioId}" src="${m.midia_url}" ontimeupdate="atualizarAudioProgresso('${audioId}')" onended="finalizarAudioPlay('${audioId}')" onloadedmetadata="carregarAudioDuracao('${audioId}')" onerror="console.warn('Erro no elemento de áudio:', this.src, this.error)" preload="auto" class="hidden"></audio>` : ''}
+      ${m.midia_url ? `<audio id="${audioId}" src="${m.midia_url}" ontimeupdate="atualizarAudioProgresso('${audioId}')" onended="finalizarAudioPlay('${audioId}')" preload="metadata" class="hidden"></audio>` : ''}
     </div>
   `;
 }
@@ -777,26 +796,10 @@ function renderizarCardMidia(m, isOut) {
     return renderizarCardAudio(m, isOut);
   }
 
-  const isImage = m.tipo === 'imagem';
-
-  // Pré-visualização nativa para imagens recebidas ou enviadas
-  if (isImage && m.midia_url) {
-    const legendaLimpa = (m.conteudo && !m.conteudo.includes('[Mídia / Anexo]') && !m.conteudo.startsWith('[Arquivo:')) 
-      ? m.conteudo.replace(/\s*\([^)]+\)$/, '') 
-      : '';
-    return `
-      <div class="my-1 rounded-xl overflow-hidden max-w-xs cursor-pointer group/img relative" onclick="window.open('${m.midia_url}', '_blank')">
-        <img src="${m.midia_url}" alt="Imagem do WhatsApp" onload="rolarChatSeProximoDoFim()" class="max-h-64 w-full object-contain bg-slate-900/5 rounded-xl transition duration-200 group-hover/img:scale-[1.01] shadow-2xs border ${isOut ? 'border-white/20' : 'border-[#e5e5ea]'}" style="min-height: 120px;" />
-        ${legendaLimpa ? `
-          <div class="mt-1.5 text-xs ${isOut ? 'text-white' : 'text-[#1d1d1f]'} leading-snug px-0.5">${escapeHTML(legendaLimpa)}</div>
-        ` : ''}
-      </div>
-    `;
-  }
-
   const bg = isOut ? 'bg-white/10 border-white/20 text-white' : 'bg-slate-50 border-slate-200/80 text-[#1d1d1f]';
   const subText = isOut ? 'text-white/70' : 'text-[#86868b]';
   const iconBg = isOut ? 'bg-white/20 text-white' : 'bg-blue-50 text-[#0071e3]';
+  const isImage = m.tipo === 'imagem';
 
   return `
     <div class="flex items-center gap-2.5 p-2 rounded-xl border ${bg} my-1">
@@ -820,8 +823,9 @@ function renderizarMensagens(mensagens, forcarScrollBottom = false) {
   const container = document.getElementById('mensagens-container');
   if (!container) return;
 
+  const isAtBottom = forcarScrollBottom || (container.scrollHeight - container.scrollTop <= container.clientHeight + 140);
+
   if (!mensagens || mensagens.length === 0) {
-    ultimoHashMensagens = 'vazio';
     container.innerHTML = `
       <div class="h-full flex flex-col items-center justify-center p-8 text-center">
         <div class="w-12 h-12 rounded-2xl bg-white border border-[#e5e5ea] flex items-center justify-center text-[#86868b] mb-3 shadow-2xs">
@@ -837,18 +841,55 @@ function renderizarMensagens(mensagens, forcarScrollBottom = false) {
     return;
   }
 
-  // Diffing inteligente: se as mensagens forem as mesmas e não for forçado o scroll, NÃO destrói o DOM!
-  // Isso impede solavancos, re-carregamentos de imagens e preserva o scroll do usuário.
-  const novoHash = mensagens.map(m => `${m.id}_${m.midia_url || ''}_${m.conteudo || ''}`).join('|');
-  if (!forcarScrollBottom && novoHash === ultimoHashMensagens) {
-    return; // Conteúdo inalterado: zero mutação do DOM!
-  }
-  ultimoHashMensagens = novoHash;
-
   let html = '';
   let lastDateKey = null;
 
   mensagens.forEach(m => {
+    if (m.direcao === 'system' && m.tipo === 'handoff_contexto') {
+      const meta = m.meta_handoff || {};
+      const nomesSetor = {
+        comercial: 'Comercial',
+        agendamento: 'Agendamento',
+        tecnico: 'Técnico SST'
+      };
+      const origemLabel = nomesSetor[meta.setor_origem] || meta.setor_origem || 'Origem';
+      const destinoLabel = nomesSetor[meta.setor_destino] || meta.setor_destino || 'Destino';
+      const modoLabel =
+        meta.modo_historico === 'nenhum'
+          ? 'Histórico anterior oculto (somente resumo)'
+          : meta.modo_historico === 'seletivo'
+          ? `Histórico seletivo (${meta.ocultas_count || 0} msg(s) anteriores ocultadas)`
+          : 'Histórico completo liberado';
+      const notaHtml = m.conteudo
+        ? `<p class="text-xs text-[#1d1d1f] mt-1.5 leading-relaxed whitespace-pre-wrap">${escapeHTML(m.conteudo)}</p>`
+        : '';
+      const horaHandoff = m.created_at
+        ? new Date(m.created_at).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })
+        : '';
+
+      html += `
+        <div class="my-3 flex justify-center">
+          <div class="w-full max-w-lg rounded-2xl bg-[#fbfbfd] border border-[#0071e3]/25 shadow-[0_2px_10px_rgba(0,113,227,0.06)] px-4 py-3">
+            <div class="flex items-center justify-between gap-2">
+              <div class="flex items-center gap-2">
+                <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-blue-50 text-[#0071e3] text-[10px] font-bold uppercase tracking-wider">
+                  Passagem Interna
+                </span>
+                <span class="text-[11px] font-semibold text-[#1d1d1f]">${escapeHTML(origemLabel)} → ${escapeHTML(destinoLabel)}</span>
+              </div>
+              <span class="text-[10px] text-[#86868b]">${escapeHTML(horaHandoff)}</span>
+            </div>
+            ${notaHtml}
+            <div class="mt-2 pt-2 border-t border-[#e5e5ea]/70 flex flex-wrap items-center justify-between gap-2 text-[10px] text-[#86868b]">
+              <span>Por <strong>${escapeHTML(m.operador_nome || 'Equipe')}</strong> • ${escapeHTML(modoLabel)}</span>
+              <span class="font-medium text-[#0071e3]">Não enviado ao cliente</span>
+            </div>
+          </div>
+        </div>
+      `;
+      return;
+    }
+
     const dataMsg = new Date(m.created_at);
     const dateKey = isNaN(dataMsg.getTime()) ? '' : dataMsg.toISOString().split('T')[0];
 
@@ -869,10 +910,16 @@ function renderizarMensagens(mensagens, forcarScrollBottom = false) {
     const isMidia = m.tipo === 'documento' || m.tipo === 'imagem' || m.tipo === 'audio' || (m.conteudo && (m.conteudo.includes('[Mídia / Anexo]') || m.conteudo.includes('[Arquivo:') || m.conteudo.includes('[Mensagem de Voz]')));
 
     if (isOut) {
-      // Bolha Enviada (Atendimento VitaCare — Design WhatsApp Puro sem poluição de nomes)
+      // Bolha Enviada (Operador VitaCare ou Dispositivo WhatsApp)
       html += `
         <div class="flex justify-end mb-2 group">
           <div class="max-w-[85%] sm:max-w-[70%] bg-[#0071e3] text-white rounded-2xl rounded-tr-xs px-3.5 py-2.5 shadow-sm shadow-blue-500/10">
+            ${m.operador_nome ? `
+              <div class="text-[10px] font-semibold text-white/80 mb-0.5 flex items-center gap-1">
+                <span>👤 ${escapeHTML(m.operador_nome)}</span>
+              </div>
+            ` : ''}
+            
             ${isMidia ? renderizarCardMidia(m, true) : `
               <div class="text-[13px] leading-relaxed whitespace-pre-wrap select-text text-white break-words">${escapeHTML(m.conteudo)}</div>
             `}
@@ -905,20 +952,11 @@ function renderizarMensagens(mensagens, forcarScrollBottom = false) {
     }
   });
 
-  // Espaçador final para nunca esconder a última mensagem atrás da barra de envio
-  html += '<div id="chat-anchor" class="h-10 shrink-0 pointer-events-none"></div>';
-
   container.innerHTML = html;
   if (window.feather) feather.replace();
 
-  if (forcarScrollBottom || !usuarioRolarManual) {
-    rolarChatParaFinal(false);
-    requestAnimationFrame(() => rolarChatParaFinal(false));
-    setTimeout(() => rolarChatParaFinal(false), 50);
-    setTimeout(() => rolarChatParaFinal(false), 150);
-    setTimeout(() => rolarChatParaFinal(false), 350);
-    setTimeout(() => rolarChatParaFinal(false), 650);
-    setTimeout(() => rolarChatParaFinal(false), 1000);
+  if (isAtBottom) {
+    container.scrollTop = container.scrollHeight;
   }
 }
 
@@ -937,26 +975,8 @@ function toggleAudioPlay(audioId, btnEl) {
         if (otherBtn) otherBtn.innerHTML = '<i data-feather="play" class="w-4 h-4 ml-0.5"></i>';
       }
     });
-    const playPromise = audio.play();
-    if (playPromise !== undefined) {
-      playPromise.then(() => {
-        btnEl.innerHTML = '<i data-feather="pause" class="w-4 h-4"></i>';
-        if (window.feather) feather.replace();
-      }).catch(err => {
-        console.warn('Tentando reload do áudio:', err.message);
-        audio.load();
-        audio.play().then(() => {
-          btnEl.innerHTML = '<i data-feather="pause" class="w-4 h-4"></i>';
-          if (window.feather) feather.replace();
-        }).catch(errFinal => {
-          console.error('Falha ao reproduzir áudio:', errFinal);
-          btnEl.innerHTML = '<i data-feather="play" class="w-4 h-4 ml-0.5"></i>';
-          if (window.feather) feather.replace();
-        });
-      });
-    } else {
-      btnEl.innerHTML = '<i data-feather="pause" class="w-4 h-4"></i>';
-    }
+    audio.play();
+    btnEl.innerHTML = '<i data-feather="pause" class="w-4 h-4"></i>';
   } else {
     audio.pause();
     btnEl.innerHTML = '<i data-feather="play" class="w-4 h-4 ml-0.5"></i>';
@@ -987,18 +1007,6 @@ function finalizarAudioPlay(audioId) {
   const prog = document.getElementById(`${audioId}-progress`);
   if (prog) prog.style.width = '0%';
   if (window.feather) feather.replace();
-}
-
-function carregarAudioDuracao(audioId) {
-  const audio = document.getElementById(audioId);
-  if (!audio || !audio.duration || isNaN(audio.duration)) return;
-  const timeEl = document.getElementById(`${audioId}-time`);
-  if (timeEl) {
-    const dur = Math.floor(audio.duration);
-    const m = String(Math.floor(dur / 60)).padStart(2, '0');
-    const s = String(dur % 60).padStart(2, '0');
-    timeEl.textContent = `${m}:${s}`;
-  }
 }
 
 function seekAudio(audioId, event, barEl) {
@@ -1069,32 +1077,11 @@ function formatarBytes(bytes) {
 // ------------------------------------------------------------------------------
 // GRAVAÇÃO DE ÁUDIO VIA NAVEGADOR (MediaRecorder)
 // ------------------------------------------------------------------------------
-let gravacaoMimeType = '';
-
 async function iniciarGravacaoAudio() {
   try {
     const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
     audioChunks = [];
-
-    // Suporte Cross-Browser nativo (Safari no Mac usa audio/mp4, Chrome/Firefox usa webm/ogg)
-    gravacaoMimeType = '';
-    if (typeof MediaRecorder.isTypeSupported === 'function') {
-      if (MediaRecorder.isTypeSupported('audio/webm;codecs=opus')) {
-        gravacaoMimeType = 'audio/webm;codecs=opus';
-      } else if (MediaRecorder.isTypeSupported('audio/mp4')) {
-        gravacaoMimeType = 'audio/mp4';
-      } else if (MediaRecorder.isTypeSupported('audio/ogg;codecs=opus')) {
-        gravacaoMimeType = 'audio/ogg;codecs=opus';
-      }
-    }
-
-    mediaRecorder = gravacaoMimeType 
-      ? new MediaRecorder(stream, { mimeType: gravacaoMimeType }) 
-      : new MediaRecorder(stream);
-
-    if (mediaRecorder.mimeType) {
-      gravacaoMimeType = mediaRecorder.mimeType;
-    }
+    mediaRecorder = new MediaRecorder(stream);
 
     mediaRecorder.ondataavailable = e => {
       if (e.data && e.data.size > 0) audioChunks.push(e.data);
@@ -1158,8 +1145,7 @@ async function finalizarEEnviarAudio() {
   }
 
   mediaRecorder.onstop = async () => {
-    const finalMime = mediaRecorder.mimeType || gravacaoMimeType || 'audio/mp4';
-    const audioBlob = new Blob(audioChunks, { type: finalMime });
+    const audioBlob = new Blob(audioChunks, { type: 'audio/ogg; codecs=opus' });
     pararStreamMicrofone();
 
     const reader = new FileReader();
@@ -1174,7 +1160,7 @@ async function finalizarEEnviarAudio() {
           },
           body: JSON.stringify({
             audioBase64: base64Data,
-            mimetype: finalMime
+            mimetype: 'audio/ogg; codecs=opus'
           }),
         });
 
@@ -1360,14 +1346,104 @@ async function tratarEnvioMensagem(e) {
 }
 
 // ------------------------------------------------------------------------------
-// MODAL: TRANSFERÊNCIA DE SETOR
+// MODAL: TRANSFERÊNCIA DE SETOR COM HISTÓRICO SELETIVO [VTC-ROUTING-01] (UUID)
 // ------------------------------------------------------------------------------
 function abrirModalTransferir() {
-  document.getElementById('modal-transferir').classList.remove('hidden');
+  const modal = document.getElementById('modal-transferir');
+  if (!modal) return;
+
+  const radioSeletivo = document.querySelector('input[name="modo-historico"][value="seletivo"]');
+  if (radioSeletivo) radioSeletivo.checked = true;
+
+  const notaInput = document.getElementById('input-nota-transfer');
+  if (notaInput) notaInput.value = '';
+
+  renderizarListaMensagensTransfer();
+  atualizarModoTransferencia();
+
+  modal.classList.remove('hidden');
+  if (window.feather) feather.replace();
 }
 
 function fecharModalTransferir() {
-  document.getElementById('modal-transferir').classList.add('hidden');
+  const modal = document.getElementById('modal-transferir');
+  if (modal) modal.classList.add('hidden');
+}
+
+function renderizarListaMensagensTransfer() {
+  const lista = document.getElementById('lista-mensagens-transfer');
+  if (!lista) return;
+
+  const msgsReais = (window.mensagensAtivasCache || []).filter(
+    (m) => m && m.direcao !== 'system' && m.id && !String(m.id).startsWith('handoff-')
+  );
+
+  if (msgsReais.length === 0) {
+    lista.innerHTML = `<div class="p-4 text-center text-[11px] text-[#86868b]">Nenhuma mensagem anterior disponível nesta conversa.</div>`;
+    atualizarContadorTransfer();
+    return;
+  }
+
+  const startUltimas5 = Math.max(0, msgsReais.length - 5);
+  lista.innerHTML = msgsReais
+    .map((m, idx) => {
+      const checked = idx >= startUltimas5 ? 'checked' : '';
+      const remetente = m.direcao === 'inbound' ? 'Cliente' : (m.operador_nome || 'VitaCare');
+      const badgeCls = m.direcao === 'inbound'
+        ? 'bg-[#ebebed] text-[#1d1d1f]'
+        : 'bg-blue-50 text-[#0071e3]';
+      const hora = m.created_at
+        ? new Date(m.created_at).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })
+        : '';
+      const textoPreview = (m.conteudo || (m.midia_url ? `[Mídia: ${m.tipo || 'anexo'}]` : '[Mensagem]')).slice(0, 140);
+
+      return `
+        <label class="flex items-start gap-2.5 p-2.5 hover:bg-white cursor-pointer transition">
+          <input type="checkbox" class="chk-msg-transfer mt-0.5 rounded border-[#d1d1d6] text-[#0071e3] focus:ring-[#0071e3]"
+            value="${escapeHTML(String(m.id))}" ${checked} onchange="atualizarContadorTransfer()">
+          <div class="min-w-0 flex-1">
+            <div class="flex items-center justify-between gap-2">
+              <span class="px-1.5 py-0.5 rounded text-[10px] font-semibold ${badgeCls}">${escapeHTML(remetente)}</span>
+              <span class="text-[10px] text-[#86868b]">${escapeHTML(hora)}</span>
+            </div>
+            <p class="text-[11px] text-[#1d1d1f] mt-1 line-clamp-2 break-words">${escapeHTML(textoPreview)}</p>
+          </div>
+        </label>
+      `;
+    })
+    .join('');
+
+  lista.scrollTop = lista.scrollHeight;
+  atualizarContadorTransfer();
+}
+
+function atualizarModoTransferencia() {
+  const modo = document.querySelector('input[name="modo-historico"]:checked')?.value || 'seletivo';
+  const box = document.getElementById('box-selecao-mensagens');
+  if (box) {
+    box.classList.toggle('hidden', modo !== 'seletivo');
+  }
+}
+
+function selecionarMensagensTransfer(acao) {
+  const checks = Array.from(document.querySelectorAll('.chk-msg-transfer'));
+  if (acao === 'todas') {
+    checks.forEach((c) => { c.checked = true; });
+  } else if (acao === 'nenhuma') {
+    checks.forEach((c) => { c.checked = false; });
+  } else if (acao === 'ultimas5') {
+    const start = Math.max(0, checks.length - 5);
+    checks.forEach((c, idx) => { c.checked = idx >= start; });
+  }
+  atualizarContadorTransfer();
+}
+
+function atualizarContadorTransfer() {
+  const el = document.getElementById('contador-msgs-transfer');
+  if (!el) return;
+  const total = document.querySelectorAll('.chk-msg-transfer').length;
+  const marcadas = document.querySelectorAll('.chk-msg-transfer:checked').length;
+  el.textContent = `${marcadas} de ${total} mensagem(ns) selecionada(s)`;
 }
 
 async function tratarSubmitTransferir(e) {
@@ -1375,23 +1451,48 @@ async function tratarSubmitTransferir(e) {
   if (!conversaAtivaId || !token) return;
 
   const novoSetor = document.getElementById('select-novo-setor').value;
+  const modoHistorico = document.querySelector('input[name="modo-historico"]:checked')?.value || 'seletivo';
+  const notaInterna = (document.getElementById('input-nota-transfer')?.value || '').trim();
+  const mensagensLiberadasIds = modoHistorico === 'seletivo'
+    ? Array.from(document.querySelectorAll('.chk-msg-transfer:checked')).map((c) => String(c.value).trim())
+    : [];
+
+  const btn = document.getElementById('btn-confirmar-transfer');
+  if (btn) btn.disabled = true;
 
   try {
-    const res = await fetch(`${API_BASE}/api/conversas/${conversaAtivaId}`, {
-      method: 'PATCH',
+    const res = await fetch(`${API_BASE}/api/conversas/${conversaAtivaId}/transferir-seletivo`, {
+      method: 'POST',
       headers: {
         'Content-Type': 'application/json',
         'Authorization': `Bearer ${token}`
       },
-      body: JSON.stringify({ setor_atual: novoSetor }),
+      body: JSON.stringify({
+        setor_destino: novoSetor,
+        modo_historico: modoHistorico,
+        mensagens_liberadas_ids: mensagensLiberadasIds,
+        nota_interna: notaInterna
+      }),
     });
 
     if (res.ok) {
       fecharModalTransferir();
+      if (usuario && usuario.role !== 'admin' && novoSetor !== usuario.setor_padrao) {
+        conversaAtivaId = null;
+        window.mensagensAtivasCache = [];
+      } else if (conversaAtivaId) {
+        carregarMensagens(conversaAtivaId, true);
+      }
       carregarConversas();
+    } else {
+      const errData = await res.json().catch(() => ({}));
+      alert(errData.error || 'Não foi possível transferir a conversa.');
     }
   } catch (err) {
     console.error('Erro ao transferir setor:', err);
+    alert('Erro de conexão ao transferir setor.');
+  } finally {
+    if (btn) btn.disabled = false;
   }
 }
 
@@ -1651,6 +1752,11 @@ function escapeHTML(str) {
 let sessaoAtivaQr = null;
 
 async function abrirModalWaha() {
+  if (!abaPermitida('waha')) {
+    alert('Acesso restrito à Diretoria Executiva');
+    return;
+  }
+  fecharMenuLateral();
   const modal = document.getElementById('modal-waha');
   if (!modal) return;
   modal.classList.remove('hidden');
@@ -2263,36 +2369,55 @@ function trocarAbaAdmin(aba) {
   abaAdminAtual = aba;
   const btnDash = document.getElementById('admin-tab-btn-dash');
   const btnUsers = document.getElementById('admin-tab-btn-users');
+  const btnOut = document.getElementById('admin-tab-btn-outlook');
+  const btnAgenda = document.getElementById('admin-tab-btn-agenda');
   const mBtnDash = document.getElementById('admin-tab-mobile-dash');
   const mBtnUsers = document.getElementById('admin-tab-mobile-users');
+  const mBtnOut = document.getElementById('admin-tab-mobile-outlook');
+  const mBtnAgenda = document.getElementById('admin-tab-mobile-agenda');
 
   const subDash = document.getElementById('admin-subview-dashboard');
   const subUsers = document.getElementById('admin-subview-usuarios');
+  const subOut = document.getElementById('admin-subview-outlook');
+  const subAgenda = document.getElementById('admin-subview-agenda');
   const periodoContainer = document.getElementById('admin-periodo-container');
   const usuariosActions = document.getElementById('admin-usuarios-actions');
 
+  const deskOff = 'px-4 py-2 rounded-xl text-[#86868b] hover:text-[#1d1d1f] hover:bg-white/50 font-medium text-xs flex items-center gap-2 transition-all';
+  const deskOn = 'px-4 py-2 rounded-xl bg-white text-[#1d1d1f] font-semibold text-xs shadow-xs flex items-center gap-2 transition-all';
+  const mobOff = 'flex-1 py-1 px-2 rounded-lg text-[#86868b] text-[11px] font-medium text-center flex items-center justify-center gap-1.5 transition-all whitespace-nowrap';
+  const mobOn = 'flex-1 py-1 px-2 rounded-lg bg-white text-[#1d1d1f] font-semibold text-[11px] shadow-xs text-center flex items-center justify-center gap-1.5 transition-all whitespace-nowrap';
+
+  [btnDash, btnUsers, btnOut, btnAgenda].forEach(b => { if (b) b.className = deskOff; });
+  [mBtnDash, mBtnUsers, mBtnOut, mBtnAgenda].forEach(b => { if (b) b.className = mobOff; });
+  subDash?.classList.add('hidden');
+  subUsers?.classList.add('hidden');
+  subOut?.classList.add('hidden');
+  subAgenda?.classList.add('hidden');
+  periodoContainer?.classList.add('hidden');
+  usuariosActions?.classList.add('hidden');
+
   if (aba === 'dashboard') {
-    if (btnDash) btnDash.className = 'px-4 py-2 rounded-xl bg-white text-[#1d1d1f] font-semibold text-xs shadow-xs flex items-center gap-2 transition-all';
-    if (btnUsers) btnUsers.className = 'px-4 py-2 rounded-xl text-[#86868b] hover:text-[#1d1d1f] hover:bg-white/50 font-medium text-xs flex items-center gap-2 transition-all';
-    
-    if (mBtnDash) mBtnDash.className = 'flex-1 py-1 px-2 rounded-lg bg-white text-[#1d1d1f] font-semibold text-[11px] shadow-xs text-center flex items-center justify-center gap-1.5 transition-all';
-    if (mBtnUsers) mBtnUsers.className = 'flex-1 py-1 px-2 rounded-lg text-[#86868b] text-[11px] font-medium text-center flex items-center justify-center gap-1.5 transition-all';
-
+    if (btnDash) btnDash.className = deskOn;
+    if (mBtnDash) mBtnDash.className = mobOn;
     subDash?.classList.remove('hidden');
-    subUsers?.classList.add('hidden');
     periodoContainer?.classList.remove('hidden');
-    usuariosActions?.classList.add('hidden');
     carregarDashboardAdmin();
+  } else if (aba === 'outlook') {
+    if (btnOut) btnOut.className = deskOn;
+    if (mBtnOut) mBtnOut.className = mobOn;
+    subOut?.classList.remove('hidden');
+    if (window.carregarMonitorOutlook) window.carregarMonitorOutlook();
+  } else if (aba === 'agenda') {
+    if (btnAgenda) btnAgenda.className = deskOn;
+    if (mBtnAgenda) mBtnAgenda.className = mobOn;
+    subAgenda?.classList.remove('hidden');
+    carregarGradeAgendaAdmin();
+    carregarRecepcaoHojeAdmin();
   } else {
-    if (btnUsers) btnUsers.className = 'px-4 py-2 rounded-xl bg-white text-[#1d1d1f] font-semibold text-xs shadow-xs flex items-center gap-2 transition-all';
-    if (btnDash) btnDash.className = 'px-4 py-2 rounded-xl text-[#86868b] hover:text-[#1d1d1f] hover:bg-white/50 font-medium text-xs flex items-center gap-2 transition-all';
-
-    if (mBtnUsers) mBtnUsers.className = 'flex-1 py-1 px-2 rounded-lg bg-white text-[#1d1d1f] font-semibold text-[11px] shadow-xs text-center flex items-center justify-center gap-1.5 transition-all';
-    if (mBtnDash) mBtnDash.className = 'flex-1 py-1 px-2 rounded-lg text-[#86868b] text-[11px] font-medium text-center flex items-center justify-center gap-1.5 transition-all';
-
+    if (btnUsers) btnUsers.className = deskOn;
+    if (mBtnUsers) mBtnUsers.className = mobOn;
     subUsers?.classList.remove('hidden');
-    subDash?.classList.add('hidden');
-    periodoContainer?.classList.add('hidden');
     usuariosActions?.classList.remove('hidden');
     carregarOperadoresAdmin();
   }
@@ -2928,13 +3053,15 @@ function obterBadgeStatusDocumento(status, vencimento, mobile = false) {
 // MODAL DE DETALHES DO CLIENTE (TELA CHEIA APPLE HIG)
 // ------------------------------------------------------------------------------
 let colaboradoresDetalhesCache = [];
+let eventosDetalhesCache = [];
+let abaClienteDetalheAtual = 'laudos';
 
-async function abrirModalClienteDetalhes(id) {
+async function abrirModalClienteDetalhes(id, abaInicial = 'laudos') {
   const modal = document.getElementById('modal-cliente-detalhes');
   if (!modal) return;
   modal.classList.remove('hidden');
 
-  trocarAbaClienteDetalhe('laudos');
+  trocarAbaClienteDetalhe(abaInicial);
 
   try {
     const res = await fetch(`${API_BASE}/api/clientes/${id}`, {
@@ -2944,18 +3071,35 @@ async function abrirModalClienteDetalhes(id) {
     const data = await res.json();
     clienteDetalhesAtivo = data;
 
-    const { empresa, laudos, conversas, colaboradores } = data;
+    const { empresa, laudos, conversas, colaboradores, eventos } = data;
     colaboradoresDetalhesCache = colaboradores || [];
+    eventosDetalhesCache = eventos || [];
 
     // Cabeçalho
     const elIniciais = document.getElementById('detalhe-empresa-iniciais');
     if (elIniciais) elIniciais.textContent = obterIniciais(empresa.nome_fantasia || empresa.razao_social);
     
-    const elNome = document.getElementById('detalhe-empresa-nome');
+    const elNome = document.getElementById('cliente-detalhe-empresa-nome');
     if (elNome) elNome.textContent = empresa.nome_fantasia || empresa.razao_social;
     
-    const elCnpj = document.getElementById('detalhe-empresa-cnpj');
-    if (elCnpj) elCnpj.textContent = `CNPJ: ${empresa.cnpj} • Contato: ${empresa.telefone_whatsapp || 'Não informado'} • Email: ${empresa.email_contato || 'Não informado'}`;
+    const elCnpj = document.getElementById('cliente-detalhe-empresa-cnpj');
+    if (elCnpj) {
+      const respTxt = empresa.responsavel_rh ? ` • RH: ${empresa.responsavel_rh}` : '';
+      elCnpj.textContent = `CNPJ: ${empresa.cnpj} • Contato: ${empresa.telefone_whatsapp || 'Não informado'} • Email: ${empresa.email_contato || 'Não informado'}${respTxt}`;
+    }
+
+    const elStatusBadge = document.getElementById('detalhe-empresa-status-badge');
+    if (elStatusBadge) {
+      const st = (empresa.status || 'ativo').toLowerCase();
+      elStatusBadge.textContent = st.toUpperCase();
+      const mapCls = {
+        ativo: 'bg-emerald-50 text-emerald-700 border-emerald-200/60',
+        pendente: 'bg-amber-50 text-amber-700 border-amber-200/60',
+        inativo: 'bg-slate-100 text-slate-600 border-slate-200',
+        bloqueado: 'bg-rose-50 text-rose-700 border-rose-200/60'
+      };
+      elStatusBadge.className = `text-[10px] font-bold px-2 py-0.5 rounded-full border ${mapCls[st] || mapCls.ativo}`;
+    }
 
     // Badges das Abas
     const badgeLaudos = document.getElementById('tab-badge-laudos');
@@ -2997,7 +3141,7 @@ async function abrirModalClienteDetalhes(id) {
     renderizarDetalhesLaudos(laudos);
 
     // 2. Renderiza Aba Calendário
-    renderizarDetalhesCalendario(laudos, colaboradores);
+    renderizarDetalhesCalendario(laudos, colaboradores, eventos);
 
     // 3. Renderiza Aba Colaboradores
     renderizarDetalhesColaboradores(colaboradores);
@@ -3021,6 +3165,18 @@ function fecharModalClienteDetalhes() {
 // Fechamento com tecla Escape
 document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') {
+    const subModals = [
+      ['modal-editar-empresa', fecharModalEditarEmpresa],
+      ['modal-colaborador', fecharModalColaborador],
+      ['modal-evento-calendario', fecharModalEventoCalendario]
+    ];
+    for (const [mid, fn] of subModals) {
+      const el = document.getElementById(mid);
+      if (el && !el.classList.contains('hidden')) {
+        fn();
+        return;
+      }
+    }
     const modal = document.getElementById('modal-cliente-detalhes');
     if (modal && !modal.classList.contains('hidden')) {
       fecharModalClienteDetalhes();
@@ -3029,6 +3185,7 @@ document.addEventListener('keydown', (e) => {
 });
 
 function trocarAbaClienteDetalhe(aba) {
+  abaClienteDetalheAtual = aba;
   ['laudos', 'calendario', 'colaboradores', 'whatsapp'].forEach(a => {
     const container = document.getElementById(`cliente-aba-${a}`);
     const btn = document.getElementById(`tab-btn-cliente-${a}`);
@@ -3127,15 +3284,48 @@ function renderizarDetalhesLaudos(laudos) {
   }
 }
 
-function renderizarDetalhesCalendario(laudos, colaboradores) {
+function renderizarDetalhesCalendario(laudos, colaboradores, eventosManuais) {
   const container = document.getElementById('detalhe-cliente-timeline');
   if (!container) return;
 
-  const eventos = [];
+  const filtro = document.getElementById('filtro-calendario-tipo')?.value || 'todos';
+  const manuais = eventosManuais !== undefined ? eventosManuais : eventosDetalhesCache;
+
+  const tipoMeta = {
+    vistoria: { label: 'Vistoria Técnica', icone: 'clipboard', cor: 'text-indigo-700 bg-indigo-50 border-indigo-200/60' },
+    treinamento: { label: 'Treinamento NR', icone: 'award', cor: 'text-amber-700 bg-amber-50 border-amber-200/60' },
+    reuniao: { label: 'Reunião', icone: 'users', cor: 'text-sky-700 bg-sky-50 border-sky-200/60' },
+    renovacao: { label: 'Renovação', icone: 'refresh-cw', cor: 'text-[#0071e3] bg-blue-50 border-blue-200/60' },
+    exame: { label: 'Exame', icone: 'activity', cor: 'text-emerald-700 bg-emerald-50 border-emerald-200/60' },
+    outro: { label: 'Evento', icone: 'calendar', cor: 'text-slate-700 bg-slate-100 border-slate-200' }
+  };
+
+  const itens = [];
+
+  (manuais || []).forEach(ev => {
+    const meta = tipoMeta[ev.tipo] || tipoMeta.outro;
+    itens.push({
+      id: ev.id,
+      origem: 'manual',
+      titulo: ev.titulo,
+      data: ev.data_evento,
+      hora: ev.hora_evento || '',
+      status: ev.status || 'previsto',
+      tipoLabel: meta.label,
+      icone: meta.icone,
+      cor: meta.cor,
+      desc: [ev.responsavel ? `Resp.: ${escapeHTML(ev.responsavel)}` : '', ev.observacoes ? escapeHTML(ev.observacoes) : ''].filter(Boolean).join(' • ') || 'Evento agendado no calendário'
+    });
+  });
+
   (laudos || []).forEach(l => {
-    eventos.push({
-      tipo: `Renovação de ${l.tipo_documento}`,
+    itens.push({
+      origem: 'automatico',
+      titulo: `Renovação de ${l.tipo_documento}`,
       data: l.data_vencimento,
+      hora: '',
+      status: 'previsto',
+      tipoLabel: 'Automático',
       icone: 'file-text',
       cor: 'text-[#0071e3] bg-blue-50 border-blue-200/60',
       desc: `Vencimento do laudo ${escapeHTML(l.numero_laudo)}`
@@ -3144,40 +3334,98 @@ function renderizarDetalhesCalendario(laudos, colaboradores) {
 
   (colaboradores || []).forEach(c => {
     if (c.data_proximo_periodico) {
-      eventos.push({
-        tipo: `Exame Periódico — ${c.nome}`,
+      itens.push({
+        origem: 'automatico',
+        titulo: `Exame Periódico — ${escapeHTML(c.nome)}`,
         data: c.data_proximo_periodico,
+        hora: '',
+        status: 'previsto',
+        tipoLabel: 'Automático',
         icone: 'activity',
         cor: 'text-emerald-700 bg-emerald-50 border-emerald-200/60',
-        desc: `Cargo: ${c.cargo || 'Geral'} • Setor: ${c.setor || 'Operacional'}`
+        desc: `Cargo: ${escapeHTML(c.cargo || 'Geral')} • Setor: ${escapeHTML(c.setor || 'Operacional')}`
       });
     }
   });
 
-  eventos.sort((a, b) => new Date(a.data) - new Date(b.data));
+  const filtrados = itens.filter(item => {
+    if (filtro === 'manual') return item.origem === 'manual';
+    if (filtro === 'automatico') return item.origem === 'automatico';
+    if (filtro === 'concluido') return item.status === 'concluido';
+    return true;
+  });
 
-  if (eventos.length === 0) {
-    container.innerHTML = '<div class="p-6 text-center text-xs text-[#86868b] bg-white rounded-2xl border border-[#e5e5ea]">Nenhum evento futuro agendado no calendário.</div>';
+  filtrados.sort((a, b) => new Date(a.data) - new Date(b.data));
+
+  if (filtrados.length === 0) {
+    container.innerHTML = '<div class="p-8 text-center text-xs text-[#86868b] bg-white rounded-2xl border border-[#e5e5ea]">Nenhum evento encontrado para este filtro. Clique em <strong>+ Novo Evento</strong> para agendar.</div>';
     return;
   }
 
-  container.innerHTML = eventos.slice(0, 15).map(e => `
-    <div class="p-3.5 sm:p-4 bg-white border border-[#e5e5ea] rounded-2xl flex items-center justify-between gap-3 shadow-2xs hover:border-[#0071e3] transition">
-      <div class="flex items-center gap-3 min-w-0">
-        <div class="w-9 h-9 sm:w-10 sm:h-10 rounded-xl ${e.cor} border flex items-center justify-center shrink-0 shadow-2xs">
-          <i data-feather="${e.icone}" class="w-4 h-4 sm:w-5 sm:h-5"></i>
+  container.innerHTML = filtrados.map(e => {
+    const isConcluido = e.status === 'concluido';
+    const isCancelado = e.status === 'cancelado';
+    const statusBadge = e.origem === 'manual'
+      ? (isConcluido
+          ? '<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200/60">Concluído</span>'
+          : isCancelado
+            ? '<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-50 text-rose-600 border border-rose-200/60">Cancelado</span>'
+            : '<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-50 text-amber-700 border border-amber-200/60">Previsto</span>')
+      : '<span class="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-slate-100 text-slate-600 border border-slate-200/80">Automático</span>';
+
+    const acoesHtml = e.origem === 'manual' ? `
+      <div class="flex items-center gap-1 shrink-0 ml-2">
+        <button onclick="alternarStatusEventoCalendario('${e.id}')" title="${isConcluido ? 'Reabrir evento' : 'Marcar como concluído'}"
+          class="p-1.5 rounded-lg ${isConcluido ? 'bg-emerald-50 text-emerald-700' : 'bg-[#f5f5f7] text-[#86868b] hover:text-emerald-700 hover:bg-emerald-50'} transition">
+          <i data-feather="check-circle" class="w-3.5 h-3.5"></i>
+        </button>
+        <button onclick="abrirModalEventoCalendario('${e.id}')" title="Editar evento"
+          class="p-1.5 rounded-lg bg-[#f5f5f7] text-[#86868b] hover:text-[#0071e3] hover:bg-blue-50 transition">
+          <i data-feather="edit-2" class="w-3.5 h-3.5"></i>
+        </button>
+        <button onclick="excluirEventoCalendario('${e.id}')" title="Excluir evento"
+          class="p-1.5 rounded-lg bg-[#f5f5f7] text-[#86868b] hover:text-rose-600 hover:bg-rose-50 transition">
+          <i data-feather="trash-2" class="w-3.5 h-3.5"></i>
+        </button>
+      </div>
+    ` : '';
+
+    return `
+      <div class="p-3.5 sm:p-4 bg-white border border-[#e5e5ea] rounded-2xl flex items-center justify-between gap-3 shadow-2xs hover:border-[#0071e3] transition ${isConcluido ? 'opacity-75' : ''}">
+        <div class="flex items-center gap-3 min-w-0">
+          <div class="w-9 h-9 sm:w-10 sm:h-10 rounded-xl ${e.cor} border flex items-center justify-center shrink-0 shadow-2xs">
+            <i data-feather="${e.icone}" class="w-4 h-4 sm:w-5 sm:h-5"></i>
+          </div>
+          <div class="min-w-0">
+            <div class="flex items-center gap-2 flex-wrap">
+              <h5 class="text-xs sm:text-sm font-bold text-[#1d1d1f] truncate ${isConcluido ? 'line-through text-[#86868b]' : ''}">${escapeHTML(e.titulo)}</h5>
+              ${statusBadge}
+              ${e.origem === 'manual' ? `<span class="text-[10px] font-medium text-[#86868b]">• ${e.tipoLabel}</span>` : ''}
+            </div>
+            <p class="text-[11px] text-[#86868b] truncate mt-0.5">${e.desc}</p>
+          </div>
         </div>
-        <div class="min-w-0">
-          <h5 class="text-xs sm:text-sm font-bold text-[#1d1d1f] truncate">${e.tipo}</h5>
-          <p class="text-[11px] text-[#86868b] truncate mt-0.5">${e.desc}</p>
+        <div class="flex items-center gap-2 shrink-0">
+          <div class="text-right">
+            <span class="text-xs sm:text-sm font-bold text-slate-800">${formatarDataBR(e.data)}</span>
+            <div class="text-[10px] text-[#86868b]">${e.hora ? e.hora : (e.origem === 'manual' ? 'Dia todo' : 'Vencimento')}</div>
+          </div>
+          ${acoesHtml}
         </div>
       </div>
-      <div class="text-right shrink-0">
-        <span class="text-xs sm:text-sm font-bold text-slate-800">${formatarDataBR(e.data)}</span>
-        <div class="text-[10px] text-[#86868b]">Previsto</div>
-      </div>
-    </div>
-  `).join('');
+    `;
+  }).join('');
+
+  if (window.feather) feather.replace();
+}
+
+function filtrarCalendarioDetalhe() {
+  if (!clienteDetalhesAtivo) return;
+  renderizarDetalhesCalendario(
+    clienteDetalhesAtivo.laudos,
+    clienteDetalhesAtivo.colaboradores,
+    eventosDetalhesCache
+  );
 }
 
 function renderizarDetalhesColaboradores(colaboradores) {
@@ -3185,10 +3433,10 @@ function renderizarDetalhesColaboradores(colaboradores) {
   const tbody = document.getElementById('detalhe-cliente-tabela-colaboradores');
   const listaMobile = document.getElementById('detalhe-cliente-lista-colaboradores-mobile');
   
-  if (totalEl) totalEl.textContent = `${(colaboradores || []).length} colaborador(es)`;
+  if (totalEl) totalEl.textContent = `${(colaboradores || []).length}`;
 
   if (!colaboradores || colaboradores.length === 0) {
-    if (tbody) tbody.innerHTML = '<tr><td colspan="6" class="p-6 text-center text-[#86868b]">Nenhum colaborador registrado.</td></tr>';
+    if (tbody) tbody.innerHTML = '<tr><td colspan="7" class="p-6 text-center text-[#86868b]">Nenhum colaborador registrado. Clique em <strong>Novo Colaborador</strong> ou <strong>Importar CSV</strong>.</td></tr>';
     if (listaMobile) listaMobile.innerHTML = '<div class="p-6 text-center text-xs text-[#86868b]">Nenhum colaborador registrado.</div>';
     return;
   }
@@ -3198,14 +3446,26 @@ function renderizarDetalhesColaboradores(colaboradores) {
     tbody.innerHTML = colaboradores.map(c => `
       <tr class="hover:bg-[#fbfbfd]">
         <td class="px-5 py-3 font-semibold text-[#1d1d1f]">${escapeHTML(c.nome)}</td>
-        <td class="px-4 py-3 font-mono text-[11px] text-[#86868b]">${c.cpf || '—'}</td>
-        <td class="px-5 py-3 text-slate-600">${c.cargo || '—'} (${c.setor || '—'})</td>
-        <td class="px-4 py-3 text-slate-700">${c.tipo_ultimo_aso || 'Periódico'}</td>
+        <td class="px-4 py-3 font-mono text-[11px] text-[#86868b]">${escapeHTML(c.cpf || '—')}</td>
+        <td class="px-5 py-3 text-slate-600">${escapeHTML(c.cargo || '—')} (${escapeHTML(c.setor || '—')})</td>
+        <td class="px-4 py-3 text-slate-700">${escapeHTML(c.tipo_ultimo_aso || 'Periódico')}</td>
         <td class="px-4 py-3 text-[#86868b]">${formatarDataBR(c.data_ultimo_aso)}</td>
         <td class="px-4 py-3 text-center">
           <span class="px-2 py-0.5 rounded-full text-[10px] font-bold ${c.status_aptidao === 'Apto' ? 'bg-emerald-50 text-emerald-700 border border-emerald-200/60' : 'bg-amber-50 text-amber-700 border border-amber-200/60'}">
-            ${c.status_aptidao || 'Apto'}
+            ${escapeHTML(c.status_aptidao || 'Apto')}
           </span>
+        </td>
+        <td class="px-4 py-3 text-right">
+          <div class="inline-flex items-center gap-1">
+            <button onclick="abrirModalColaborador('${c.id}')" title="Editar colaborador"
+              class="p-1.5 rounded-lg bg-[#f5f5f7] text-[#86868b] hover:text-[#0071e3] hover:bg-blue-50 transition">
+              <i data-feather="edit-2" class="w-3.5 h-3.5"></i>
+            </button>
+            <button onclick="excluirColaborador('${c.id}')" title="Excluir colaborador"
+              class="p-1.5 rounded-lg bg-[#f5f5f7] text-[#86868b] hover:text-rose-600 hover:bg-rose-50 transition">
+              <i data-feather="trash-2" class="w-3.5 h-3.5"></i>
+            </button>
+          </div>
         </td>
       </tr>
     `).join('');
@@ -3215,20 +3475,26 @@ function renderizarDetalhesColaboradores(colaboradores) {
   if (listaMobile) {
     listaMobile.innerHTML = colaboradores.map(c => `
       <div class="p-3.5 space-y-1.5">
-        <div class="flex items-center justify-between">
+        <div class="flex items-center justify-between gap-2">
           <span class="font-bold text-xs text-[#1d1d1f]">${escapeHTML(c.nome)}</span>
-          <span class="px-2 py-0.5 rounded-full text-[10px] font-bold ${c.status_aptidao === 'Apto' ? 'bg-emerald-50 text-emerald-700 border border-emerald-200/60' : 'bg-amber-50 text-amber-700 border border-amber-200/60'}">
-            ${c.status_aptidao || 'Apto'}
-          </span>
+          <div class="flex items-center gap-1.5">
+            <span class="px-2 py-0.5 rounded-full text-[10px] font-bold ${c.status_aptidao === 'Apto' ? 'bg-emerald-50 text-emerald-700 border border-emerald-200/60' : 'bg-amber-50 text-amber-700 border border-amber-200/60'}">
+              ${escapeHTML(c.status_aptidao || 'Apto')}
+            </span>
+            <button onclick="abrirModalColaborador('${c.id}')" class="p-1 rounded-lg bg-[#f5f5f7] text-[#0071e3]"><i data-feather="edit-2" class="w-3.5 h-3.5"></i></button>
+            <button onclick="excluirColaborador('${c.id}')" class="p-1 rounded-lg bg-[#f5f5f7] text-rose-600"><i data-feather="trash-2" class="w-3.5 h-3.5"></i></button>
+          </div>
         </div>
-        <div class="text-[11px] text-slate-600">${c.cargo || 'Geral'} • ${c.setor || 'Operacional'}</div>
+        <div class="text-[11px] text-slate-600">${escapeHTML(c.cargo || 'Geral')} • ${escapeHTML(c.setor || 'Operacional')}</div>
         <div class="text-[10px] text-[#86868b] flex items-center justify-between pt-0.5 font-mono">
-          <span>CPF: ${c.cpf || '—'}</span>
-          <span>Último ASO: ${formatarDataBR(c.data_ultimo_aso)} (${c.tipo_ultimo_aso || 'Periódico'})</span>
+          <span>CPF: ${escapeHTML(c.cpf || '—')}</span>
+          <span>Último ASO: ${formatarDataBR(c.data_ultimo_aso)} (${escapeHTML(c.tipo_ultimo_aso || 'Periódico')})</span>
         </div>
       </div>
     `).join('');
   }
+
+  if (window.feather) feather.replace();
 }
 
 function filtrarColaboradoresDetalhe() {
@@ -3296,6 +3562,14 @@ function irParaConversaAtendimento(conversaId) {
 // ------------------------------------------------------------------------------
 // MODAL VINCULAR EMPRESA CLIENTE À CONVERSA ATIVA
 // ------------------------------------------------------------------------------
+function clicarEmpresaChatAtivo() {
+  if (window.conversaAtivaEmpresaId) {
+    abrirModalClienteDetalhes(window.conversaAtivaEmpresaId);
+  } else {
+    abrirModalVincularEmpresa();
+  }
+}
+
 async function abrirModalVincularEmpresa() {
   if (!conversaAtivaId) {
     alert('Selecione uma conversa primeiro para vincular a uma empresa.');
@@ -3306,7 +3580,10 @@ async function abrirModalVincularEmpresa() {
   modal.classList.remove('hidden');
 
   const inputBusca = document.getElementById('vincular-busca-empresa');
-  if (inputBusca) inputBusca.value = '';
+  if (inputBusca) {
+    inputBusca.value = '';
+    setTimeout(() => inputBusca.focus(), 50);
+  }
 
   await carregarEmpresasParaVincular();
 }
@@ -3379,8 +3656,17 @@ async function confirmarVincularEmpresa(empresaId, nomeEmpresa) {
 
     if (res.ok) {
       fecharModalVincularEmpresa();
+      window.conversaAtivaEmpresaId = empresaId;
       const empSpan = document.getElementById('active-chat-empresa');
-      if (empSpan) empSpan.textContent = nomeEmpresa;
+      const empBtn = document.getElementById('active-chat-empresa-btn');
+      const empEditBtn = document.getElementById('active-chat-empresa-editar-btn');
+      if (empSpan) {
+        empSpan.textContent = nomeEmpresa;
+        empSpan.parentElement.classList.add('text-slate-800');
+        empSpan.parentElement.classList.remove('text-[#0071e3]');
+      }
+      if (empBtn) empBtn.title = 'Clique para abrir a tela do cliente';
+      if (empEditBtn) empEditBtn.classList.remove('hidden');
       carregarConversas();
       alert(`Conversa vinculada com sucesso à empresa ${nomeEmpresa}!`);
     } else {
@@ -3413,6 +3699,28 @@ function abrirModalGerarAcessoRH() {
 
 function fecharModalGerarAcessoRH() {
   document.getElementById('modal-gerar-acesso-rh').classList.add('hidden');
+}
+
+async function abrirPortalComoEmpresa() {
+  if (!clienteDetalhesAtivo || !clienteDetalhesAtivo.empresa || !clienteDetalhesAtivo.empresa.id) {
+    alert('Nenhuma empresa selecionada.');
+    return;
+  }
+  const empId = clienteDetalhesAtivo.empresa.id;
+  try {
+    const res = await fetch(`${API_BASE}/api/portal/impersonar/${empId}`, {
+      method: 'POST',
+      headers: {
+        'Authorization': `Bearer ${token}`,
+        'Content-Type': 'application/json'
+      }
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || 'Erro ao gerar acesso direto ao portal');
+    window.open(data.portal_url, '_blank');
+  } catch (err) {
+    alert('Falha ao abrir portal: ' + err.message);
+  }
 }
 
 function gerarSenhaPadraoRH() {
@@ -3713,5 +4021,563 @@ async function salvarNovaEmpresa(e) {
       btn.innerHTML = '<i data-feather="check" class="w-4 h-4"></i><span>Cadastrar Empresa</span>';
       if (window.feather) feather.replace();
     }
+  }
+}
+
+
+// ==============================================================================
+// CRUD: EDITAR DADOS DA EMPRESA CLIENTE
+// ==============================================================================
+function _isoDateInput(val) {
+  if (!val) return '';
+  return String(val).slice(0, 10);
+}
+
+function abrirModalEditarEmpresa() {
+  if (!clienteDetalhesAtivo || !clienteDetalhesAtivo.empresa) return;
+  const emp = clienteDetalhesAtivo.empresa;
+  document.getElementById('edit-emp-razao').value = emp.razao_social || '';
+  document.getElementById('edit-emp-fantasia').value = emp.nome_fantasia || '';
+  document.getElementById('edit-emp-cnpj').value = emp.cnpj || '';
+  document.getElementById('edit-emp-telefone').value = emp.telefone_whatsapp || '';
+  document.getElementById('edit-emp-email').value = emp.email_contato || '';
+  document.getElementById('edit-emp-responsavel').value = emp.responsavel_rh || '';
+  document.getElementById('edit-emp-grau-risco').value = String(emp.grau_risco || 1);
+  document.getElementById('edit-emp-status').value = (emp.status || 'ativo').toLowerCase();
+  document.getElementById('edit-emp-observacoes').value = emp.observacoes || '';
+  const errEl = document.getElementById('edit-emp-erro');
+  if (errEl) { errEl.classList.add('hidden'); errEl.textContent = ''; }
+  document.getElementById('modal-editar-empresa').classList.remove('hidden');
+  if (window.feather) feather.replace();
+}
+
+function fecharModalEditarEmpresa() {
+  const m = document.getElementById('modal-editar-empresa');
+  if (m) m.classList.add('hidden');
+}
+
+async function salvarEdicaoEmpresa(event) {
+  event.preventDefault();
+  if (!clienteDetalhesAtivo || !clienteDetalhesAtivo.empresa) return;
+  const id = clienteDetalhesAtivo.empresa.id;
+  const errEl = document.getElementById('edit-emp-erro');
+  const btn = document.getElementById('btn-salvar-edit-empresa');
+  if (errEl) errEl.classList.add('hidden');
+  if (btn) { btn.disabled = true; btn.textContent = 'Salvando...'; }
+
+  const payload = {
+    razao_social: document.getElementById('edit-emp-razao').value.trim(),
+    nome_fantasia: document.getElementById('edit-emp-fantasia').value.trim(),
+    cnpj: document.getElementById('edit-emp-cnpj').value.trim(),
+    telefone_whatsapp: document.getElementById('edit-emp-telefone').value.trim(),
+    email_contato: document.getElementById('edit-emp-email').value.trim(),
+    responsavel_rh: document.getElementById('edit-emp-responsavel').value.trim(),
+    grau_risco: parseInt(document.getElementById('edit-emp-grau-risco').value, 10) || 1,
+    status: document.getElementById('edit-emp-status').value,
+    observacoes: document.getElementById('edit-emp-observacoes').value.trim()
+  };
+
+  try {
+    const res = await fetch(`${API_BASE}/api/clientes/${id}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token}` },
+      body: JSON.stringify(payload)
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || 'Erro ao salvar alterações');
+    fecharModalEditarEmpresa();
+    await abrirModalClienteDetalhes(id, abaClienteDetalheAtual);
+    if (typeof carregarClientes === 'function') carregarClientes();
+  } catch (err) {
+    if (errEl) { errEl.textContent = err.message; errEl.classList.remove('hidden'); }
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = 'Salvar Alterações'; }
+  }
+}
+
+// ==============================================================================
+// CRUD: COLABORADORES (ASOs) NA CENTRAL
+// ==============================================================================
+function abrirModalColaborador(colabId = null) {
+  if (!clienteDetalhesAtivo || !clienteDetalhesAtivo.empresa) return;
+  const colab = colabId ? colaboradoresDetalhesCache.find(c => c.id === colabId) : null;
+  document.getElementById('modal-colab-titulo').textContent = colab ? 'Editar Colaborador' : 'Novo Colaborador';
+  document.getElementById('colab-id').value = colab ? colab.id : '';
+  document.getElementById('colab-nome').value = colab?.nome || '';
+  document.getElementById('colab-cpf').value = colab?.cpf || '';
+  document.getElementById('colab-matricula').value = colab?.matricula || '';
+  document.getElementById('colab-cargo').value = colab?.cargo || '';
+  document.getElementById('colab-setor').value = colab?.setor || '';
+  document.getElementById('colab-admissao').value = _isoDateInput(colab?.data_admissao);
+  document.getElementById('colab-telefone').value = colab?.telefone || '';
+  document.getElementById('colab-tipo-aso').value = colab?.tipo_ultimo_aso || 'Periódico';
+  document.getElementById('colab-aptidao').value = colab?.status_aptidao || 'Apto';
+  document.getElementById('colab-data-aso').value = _isoDateInput(colab?.data_ultimo_aso);
+  document.getElementById('colab-proximo-periodico').value = _isoDateInput(colab?.data_proximo_periodico);
+  const errEl = document.getElementById('colab-erro');
+  if (errEl) { errEl.classList.add('hidden'); errEl.textContent = ''; }
+  document.getElementById('modal-colaborador').classList.remove('hidden');
+  if (window.feather) feather.replace();
+}
+
+function fecharModalColaborador() {
+  const m = document.getElementById('modal-colaborador');
+  if (m) m.classList.add('hidden');
+}
+
+async function salvarColaborador(event) {
+  event.preventDefault();
+  if (!clienteDetalhesAtivo || !clienteDetalhesAtivo.empresa) return;
+  const empId = clienteDetalhesAtivo.empresa.id;
+  const colabId = document.getElementById('colab-id').value;
+  const errEl = document.getElementById('colab-erro');
+  const btn = document.getElementById('btn-salvar-colab');
+  if (errEl) errEl.classList.add('hidden');
+  if (btn) { btn.disabled = true; btn.textContent = 'Salvando...'; }
+
+  const payload = {
+    nome: document.getElementById('colab-nome').value.trim(),
+    cpf: document.getElementById('colab-cpf').value.trim() || null,
+    matricula: document.getElementById('colab-matricula').value.trim() || null,
+    cargo: document.getElementById('colab-cargo').value.trim() || null,
+    setor: document.getElementById('colab-setor').value.trim() || null,
+    data_admissao: document.getElementById('colab-admissao').value || null,
+    telefone: document.getElementById('colab-telefone').value.trim() || null,
+    tipo_ultimo_aso: document.getElementById('colab-tipo-aso').value,
+    status_aptidao: document.getElementById('colab-aptidao').value,
+    data_ultimo_aso: document.getElementById('colab-data-aso').value || null,
+    data_proximo_periodico: document.getElementById('colab-proximo-periodico').value || null
+  };
+
+  try {
+    const url = colabId
+      ? `${API_BASE}/api/clientes/${empId}/colaboradores/${colabId}`
+      : `${API_BASE}/api/clientes/${empId}/colaboradores`;
+    const res = await fetch(url, {
+      method: colabId ? 'PUT' : 'POST',
+      headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token}` },
+      body: JSON.stringify(payload)
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || 'Erro ao salvar colaborador');
+    fecharModalColaborador();
+    await abrirModalClienteDetalhes(empId, 'colaboradores');
+  } catch (err) {
+    if (errEl) { errEl.textContent = err.message; errEl.classList.remove('hidden'); }
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = 'Salvar Colaborador'; }
+  }
+}
+
+async function excluirColaborador(colabId) {
+  if (!clienteDetalhesAtivo || !clienteDetalhesAtivo.empresa) return;
+  const colab = colaboradoresDetalhesCache.find(c => c.id === colabId);
+  if (!confirm(`Deseja realmente excluir o colaborador "${colab?.nome || 'selecionado'}"?`)) return;
+  const empId = clienteDetalhesAtivo.empresa.id;
+  try {
+    const res = await fetch(`${API_BASE}/api/clientes/${empId}/colaboradores/${colabId}`, {
+      method: 'DELETE',
+      headers: { 'Authorization': `Bearer ${token}` }
+    });
+    if (!res.ok) throw new Error('Erro ao excluir colaborador');
+    await abrirModalClienteDetalhes(empId, 'colaboradores');
+  } catch (err) {
+    alert(err.message);
+  }
+}
+
+async function importarCSVColaboradores(event) {
+  const file = event.target.files && event.target.files[0];
+  event.target.value = '';
+  if (!file || !clienteDetalhesAtivo || !clienteDetalhesAtivo.empresa) return;
+  const empId = clienteDetalhesAtivo.empresa.id;
+  try {
+    const text = await file.text();
+    const lines = text.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+    if (lines.length === 0) return alert('Arquivo CSV vazio.');
+    const sep = lines[0].includes(';') ? ';' : ',';
+    const firstCols = lines[0].split(sep).map(c => c.trim().toLowerCase());
+    const hasHeader = firstCols.some(c => c.includes('nome') || c.includes('cpf') || c.includes('cargo'));
+    const startIdx = hasHeader ? 1 : 0;
+    const colaboradores = [];
+    for (let i = startIdx; i < lines.length; i++) {
+      const cols = lines[i].split(sep).map(c => c.trim().replace(/^"|"$/g, ''));
+      if (!cols[0]) continue;
+      colaboradores.push({
+        nome: cols[0],
+        cpf: cols[1] || null,
+        cargo: cols[2] || null,
+        setor: cols[3] || null,
+        tipo_ultimo_aso: cols[4] || 'Periódico',
+        data_ultimo_aso: cols[5] || null,
+        status_aptidao: cols[6] || 'Apto',
+        data_proximo_periodico: cols[7] || null
+      });
+    }
+    if (colaboradores.length === 0) return alert('Nenhum colaborador válido encontrado no CSV.');
+    const res = await fetch(`${API_BASE}/api/clientes/${empId}/colaboradores/importar`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token}` },
+      body: JSON.stringify({ colaboradores })
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || 'Erro ao importar CSV');
+    alert(`${data.inseridos} colaborador(es) importado(s) com sucesso!`);
+    await abrirModalClienteDetalhes(empId, 'colaboradores');
+  } catch (err) {
+    alert(err.message);
+  }
+}
+
+// ==============================================================================
+// CRUD: EVENTOS DO CALENDÁRIO & PRAZOS
+// ==============================================================================
+function abrirModalEventoCalendario(eventoId = null) {
+  if (!clienteDetalhesAtivo || !clienteDetalhesAtivo.empresa) return;
+  const ev = eventoId ? eventosDetalhesCache.find(e => e.id === eventoId) : null;
+  document.getElementById('modal-evento-titulo').textContent = ev ? 'Editar Evento' : 'Novo Evento no Calendário';
+  document.getElementById('evento-id').value = ev ? ev.id : '';
+  document.getElementById('evento-titulo').value = ev?.titulo || '';
+  document.getElementById('evento-tipo').value = ev?.tipo || 'vistoria';
+  document.getElementById('evento-status').value = ev?.status || 'previsto';
+  document.getElementById('evento-data').value = _isoDateInput(ev?.data_evento) || new Date().toISOString().slice(0, 10);
+  document.getElementById('evento-hora').value = ev?.hora_evento || '';
+  document.getElementById('evento-responsavel').value = ev?.responsavel || '';
+  document.getElementById('evento-observacoes').value = ev?.observacoes || '';
+  const errEl = document.getElementById('evento-erro');
+  if (errEl) { errEl.classList.add('hidden'); errEl.textContent = ''; }
+  document.getElementById('modal-evento-calendario').classList.remove('hidden');
+  if (window.feather) feather.replace();
+}
+
+function fecharModalEventoCalendario() {
+  const m = document.getElementById('modal-evento-calendario');
+  if (m) m.classList.add('hidden');
+}
+
+async function salvarEventoCalendario(event) {
+  event.preventDefault();
+  if (!clienteDetalhesAtivo || !clienteDetalhesAtivo.empresa) return;
+  const empId = clienteDetalhesAtivo.empresa.id;
+  const eventoId = document.getElementById('evento-id').value;
+  const errEl = document.getElementById('evento-erro');
+  const btn = document.getElementById('btn-salvar-evento');
+  if (errEl) errEl.classList.add('hidden');
+  if (btn) { btn.disabled = true; btn.textContent = 'Salvando...'; }
+
+  const payload = {
+    titulo: document.getElementById('evento-titulo').value.trim(),
+    tipo: document.getElementById('evento-tipo').value,
+    status: document.getElementById('evento-status').value,
+    data_evento: document.getElementById('evento-data').value,
+    hora_evento: document.getElementById('evento-hora').value || null,
+    responsavel: document.getElementById('evento-responsavel').value.trim() || null,
+    observacoes: document.getElementById('evento-observacoes').value.trim() || null
+  };
+
+  try {
+    const url = eventoId
+      ? `${API_BASE}/api/clientes/${empId}/eventos/${eventoId}`
+      : `${API_BASE}/api/clientes/${empId}/eventos`;
+    const res = await fetch(url, {
+      method: eventoId ? 'PUT' : 'POST',
+      headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token}` },
+      body: JSON.stringify(payload)
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || 'Erro ao salvar evento');
+    fecharModalEventoCalendario();
+    await abrirModalClienteDetalhes(empId, 'calendario');
+  } catch (err) {
+    if (errEl) { errEl.textContent = err.message; errEl.classList.remove('hidden'); }
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = 'Salvar Evento'; }
+  }
+}
+
+async function alternarStatusEventoCalendario(eventoId) {
+  if (!clienteDetalhesAtivo || !clienteDetalhesAtivo.empresa) return;
+  const ev = eventosDetalhesCache.find(e => e.id === eventoId);
+  if (!ev) return;
+  const empId = clienteDetalhesAtivo.empresa.id;
+  const novoStatus = ev.status === 'concluido' ? 'previsto' : 'concluido';
+  try {
+    const res = await fetch(`${API_BASE}/api/clientes/${empId}/eventos/${eventoId}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token}` },
+      body: JSON.stringify({
+        titulo: ev.titulo,
+        tipo: ev.tipo,
+        data_evento: _isoDateInput(ev.data_evento),
+        hora_evento: ev.hora_evento || null,
+        status: novoStatus,
+        responsavel: ev.responsavel || null,
+        observacoes: ev.observacoes || null
+      })
+    });
+    if (!res.ok) throw new Error('Erro ao atualizar status do evento');
+    await abrirModalClienteDetalhes(empId, 'calendario');
+  } catch (err) {
+    alert(err.message);
+  }
+}
+
+async function excluirEventoCalendario(eventoId) {
+  if (!clienteDetalhesAtivo || !clienteDetalhesAtivo.empresa) return;
+  const ev = eventosDetalhesCache.find(e => e.id === eventoId);
+  if (!confirm(`Deseja realmente excluir o evento "${ev?.titulo || 'selecionado'}"?`)) return;
+  const empId = clienteDetalhesAtivo.empresa.id;
+  try {
+    const res = await fetch(`${API_BASE}/api/clientes/${empId}/eventos/${eventoId}`, {
+      method: 'DELETE',
+      headers: { 'Authorization': `Bearer ${token}` }
+    });
+    if (!res.ok) throw new Error('Erro ao excluir evento');
+    await abrirModalClienteDetalhes(empId, 'calendario');
+  } catch (err) {
+    alert(err.message);
+  }
+}
+
+// ==============================================================================
+// GESTÃO DE GRADE DE DISPONIBILIDADE CLÍNICA & RECEPÇÃO ASO [VTC-AGENDA-01]
+// ==============================================================================
+let gradeAgendaCache = [];
+
+async function carregarGradeAgendaAdmin() {
+  const tbody = document.getElementById('agenda-grade-tabela-corpo');
+  if (!tbody) return;
+  try {
+    const res = await fetch(`${API_BASE}/api/agenda/config`, {
+      headers: { 'Authorization': `Bearer ${token}` }
+    });
+    if (!res.ok) throw new Error('Erro ao carregar grade');
+    const dias = await res.json();
+    gradeAgendaCache = dias;
+
+    tbody.innerHTML = dias.map(d => `
+      <tr class="hover:bg-[#fbfbfd] transition" id="row-dia-${d.dia_semana}">
+        <td class="px-4 py-3 font-semibold text-[#1d1d1f]">${escapeHTML(d.dia_nome)}</td>
+        <td class="px-4 py-3 text-center">
+          <input type="checkbox" id="agenda-ativo-${d.dia_semana}" ${d.ativo ? 'checked' : ''}
+            class="w-4 h-4 rounded text-[#0071e3] focus:ring-0 cursor-pointer">
+        </td>
+        <td class="px-4 py-3">
+          <div class="flex items-center gap-1.5">
+            <input type="time" id="agenda-m-ini-${d.dia_semana}" value="${d.hora_inicio_manha ? d.hora_inicio_manha.substring(0, 5) : '08:00'}"
+              class="px-2 py-1 rounded-lg border border-[#e5e5ea] bg-white text-xs font-mono">
+            <span class="text-[#86868b] text-xs">às</span>
+            <input type="time" id="agenda-m-fim-${d.dia_semana}" value="${d.hora_fim_manha ? d.hora_fim_manha.substring(0, 5) : '11:30'}"
+              class="px-2 py-1 rounded-lg border border-[#e5e5ea] bg-white text-xs font-mono">
+          </div>
+        </td>
+        <td class="px-4 py-3">
+          <div class="flex items-center gap-1.5">
+            <input type="time" id="agenda-t-ini-${d.dia_semana}" value="${d.hora_inicio_tarde ? d.hora_inicio_tarde.substring(0, 5) : '13:30'}"
+              class="px-2 py-1 rounded-lg border border-[#e5e5ea] bg-white text-xs font-mono">
+            <span class="text-[#86868b] text-xs">às</span>
+            <input type="time" id="agenda-t-fim-${d.dia_semana}" value="${d.hora_fim_tarde ? d.hora_fim_tarde.substring(0, 5) : '16:30'}"
+              class="px-2 py-1 rounded-lg border border-[#e5e5ea] bg-white text-xs font-mono">
+          </div>
+        </td>
+        <td class="px-4 py-3 text-center">
+          <input type="number" min="1" max="15" id="agenda-cap-${d.dia_semana}" value="${d.capacidade_por_bloco || 3}"
+            class="w-16 px-2 py-1 text-center rounded-lg border border-[#e5e5ea] bg-white text-xs font-bold font-mono">
+        </td>
+      </tr>
+    `).join('');
+
+    carregarBloqueiosAgendaAdmin();
+  } catch (err) {
+    tbody.innerHTML = `<tr><td colspan="5" class="p-6 text-center text-xs text-rose-600">${escapeHTML(err.message)}</td></tr>`;
+  }
+}
+
+async function salvarGradeAgendaAdmin() {
+  const btn = document.getElementById('btn-salvar-grade-agenda');
+  if (btn) btn.disabled = true;
+
+  try {
+    const payload = gradeAgendaCache.map(d => ({
+      dia_semana: d.dia_semana,
+      ativo: document.getElementById(`agenda-ativo-${d.dia_semana}`)?.checked || false,
+      hora_inicio_manha: document.getElementById(`agenda-m-ini-${d.dia_semana}`)?.value || null,
+      hora_fim_manha: document.getElementById(`agenda-m-fim-${d.dia_semana}`)?.value || null,
+      hora_inicio_tarde: document.getElementById(`agenda-t-ini-${d.dia_semana}`)?.value || null,
+      hora_fim_tarde: document.getElementById(`agenda-t-fim-${d.dia_semana}`)?.value || null,
+      capacidade_por_bloco: parseInt(document.getElementById(`agenda-cap-${d.dia_semana}`)?.value || 3, 10)
+    }));
+
+    const res = await fetch(`${API_BASE}/api/agenda/config`, {
+      method: 'PUT',
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': `Bearer ${token}`
+      },
+      body: JSON.stringify({ dias: payload })
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || 'Erro ao salvar grade');
+    alert('Grade semanal de horários da clínica atualizada com sucesso!');
+    carregarGradeAgendaAdmin();
+  } catch (err) {
+    alert('Erro ao salvar grade: ' + err.message);
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+
+async function carregarBloqueiosAgendaAdmin() {
+  const container = document.getElementById('agenda-bloqueios-lista');
+  if (!container) return;
+  try {
+    const res = await fetch(`${API_BASE}/api/agenda/bloqueios`, {
+      headers: { 'Authorization': `Bearer ${token}` }
+    });
+    if (!res.ok) return;
+    const bloqueios = await res.json();
+    if (bloqueios.length === 0) {
+      container.innerHTML = '<span class="text-xs text-[#86868b] italic">Nenhum feriado ou bloqueio futuro registrado.</span>';
+      return;
+    }
+    container.innerHTML = bloqueios.map(b => `
+      <div class="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-rose-50 border border-rose-200/80 text-xs text-rose-800 shadow-2xs">
+        <i data-feather="calendar" class="w-3.5 h-3.5 text-rose-600"></i>
+        <span><strong>${b.data_bloqueio.split('T')[0]}:</strong> ${escapeHTML(b.motivo)}</span>
+        <button type="button" onclick="excluirBloqueioAgendaAdmin('${b.id}')" title="Remover Bloqueio"
+          class="ml-1 text-rose-400 hover:text-rose-700 font-bold p-0.5">✕</button>
+      </div>
+    `).join('');
+    if (window.feather) feather.replace();
+  } catch (err) {
+    console.warn('[Bloqueios Error]:', err);
+  }
+}
+
+async function adicionarBloqueioAgendaAdmin(e) {
+  e.preventDefault();
+  const data_bloqueio = document.getElementById('bloqueio-data')?.value;
+  const motivo = document.getElementById('bloqueio-motivo')?.value.trim();
+  if (!data_bloqueio || !motivo) return;
+
+  try {
+    const res = await fetch(`${API_BASE}/api/agenda/bloqueios`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token}` },
+      body: JSON.stringify({ data_bloqueio, motivo })
+    });
+    if (!res.ok) throw new Error('Erro ao cadastrar bloqueio');
+    document.getElementById('bloqueio-data').value = '';
+    document.getElementById('bloqueio-motivo').value = '';
+    carregarBloqueiosAgendaAdmin();
+  } catch (err) {
+    alert(err.message);
+  }
+}
+
+async function excluirBloqueioAgendaAdmin(id) {
+  if (!confirm('Deseja desbloquear esta data para agendamentos?')) return;
+  try {
+    const res = await fetch(`${API_BASE}/api/agenda/bloqueios/${id}`, {
+      method: 'DELETE',
+      headers: { 'Authorization': `Bearer ${token}` }
+    });
+    if (!res.ok) throw new Error('Erro ao excluir bloqueio');
+    carregarBloqueiosAgendaAdmin();
+  } catch (err) {
+    alert(err.message);
+  }
+}
+
+async function carregarRecepcaoHojeAdmin(dataStr) {
+  const tbody = document.getElementById('agenda-recepcao-tabela-corpo');
+  const inputFiltro = document.getElementById('agenda-recepcao-filtro-data');
+  const targetDate = dataStr || (inputFiltro ? inputFiltro.value : '') || new Date().toISOString().split('T')[0];
+  if (inputFiltro && !inputFiltro.value) inputFiltro.value = targetDate;
+  if (!tbody) return;
+
+  try {
+    const res = await fetch(`${API_BASE}/api/agenda/recepcao?data=${targetDate}`, {
+      headers: { 'Authorization': `Bearer ${token}` }
+    });
+    if (!res.ok) throw new Error('Erro ao carregar fila');
+    const data = await res.json();
+    const agendamentos = data.agendamentos || [];
+
+    if (agendamentos.length === 0) {
+      tbody.innerHTML = `<tr><td colspan="8" class="p-8 text-center text-xs text-[#86868b]">Nenhum colaborador agendado para o dia <strong>${targetDate}</strong>.</td></tr>`;
+      return;
+    }
+
+    const badgeStatusMap = {
+      agendado: '<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-blue-50 text-[#0071e3] border border-blue-200/60">Agendado</span>',
+      compareceu: '<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-50 text-amber-800 border border-amber-200/60">Na Recepção</span>',
+      em_atendimento: '<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-purple-50 text-purple-800 border border-purple-200/60">Em Consulta</span>',
+      concluido: '<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-800 border border-emerald-200/60">Atendido</span>',
+      ausente: '<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-50 text-rose-800 border border-rose-200/60">Ausente</span>',
+      cancelado: '<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 text-slate-500 border border-slate-200">Cancelado</span>'
+    };
+
+    tbody.innerHTML = agendamentos.map(a => {
+      const hora = a.hora_agendamento ? a.hora_agendamento.substring(0, 5) : '—';
+      const badge = badgeStatusMap[a.status] || a.status;
+
+      return `
+        <tr class="hover:bg-[#fbfbfd] transition">
+          <td class="px-4 py-3 font-mono font-bold text-xs text-[#1d1d1f]">${hora}</td>
+          <td class="px-4 py-3">
+            <div class="font-bold text-xs text-[#1d1d1f]">${escapeHTML(a.colaborador_nome)}</div>
+            <div class="text-[10px] text-[#86868b] font-mono">${a.colaborador_cpf || 'Sem CPF'}</div>
+          </td>
+          <td class="px-4 py-3 text-xs text-slate-600">${escapeHTML(a.colaborador_cargo || 'Geral')}</td>
+          <td class="px-4 py-3">
+            <div class="text-xs font-semibold text-[#1d1d1f] truncate max-w-xs">${escapeHTML(a.empresa_nome)}</div>
+            <div class="text-[10px] text-[#86868b] font-mono">${a.empresa_cnpj || ''}</div>
+          </td>
+          <td class="px-4 py-3 text-xs font-semibold text-slate-800">${escapeHTML(a.tipo_exame)}</td>
+          <td class="px-4 py-3 font-mono text-[11px] text-[#0071e3] font-semibold">${escapeHTML(a.guia_numero || '—')}</td>
+          <td class="px-4 py-3 text-center">${badge}</td>
+          <td class="px-4 py-3 text-right">
+            <div class="flex items-center justify-end gap-1.5">
+              ${a.status === 'agendado' ? `
+                <button onclick="atualizarStatusAgendamentoAdmin('${a.id}', 'compareceu')" title="Marcar Chegada"
+                  class="px-2.5 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-800 text-[11px] font-semibold border border-emerald-200/60 shadow-2xs transition">
+                  ✓ Chegou
+                </button>
+                <button onclick="atualizarStatusAgendamentoAdmin('${a.id}', 'ausente')" title="Não Compareceu"
+                  class="px-2.5 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 text-[11px] font-semibold border border-rose-200/60 shadow-2xs transition">
+                  Ausente
+                </button>
+              ` : ''}
+              ${a.status === 'compareceu' ? `
+                <button onclick="atualizarStatusAgendamentoAdmin('${a.id}', 'concluido')" title="Exame Finalizado"
+                  class="px-2.5 py-1 rounded-lg bg-blue-50 hover:bg-blue-100 text-[#0071e3] text-[11px] font-semibold border border-blue-200/60 shadow-2xs transition">
+                  Concluir
+                </button>
+              ` : ''}
+            </div>
+          </td>
+        </tr>
+      `;
+    }).join('');
+  } catch (err) {
+    tbody.innerHTML = `<tr><td colspan="8" class="p-6 text-center text-xs text-rose-600">${escapeHTML(err.message)}</td></tr>`;
+  }
+}
+
+async function atualizarStatusAgendamentoAdmin(id, status) {
+  try {
+    const res = await fetch(`${API_BASE}/api/agenda/agendamentos/${id}/status`, {
+      method: 'PATCH',
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': `Bearer ${token}`
+      },
+      body: JSON.stringify({ status })
+    });
+    if (!res.ok) throw new Error('Erro ao atualizar status');
+    carregarRecepcaoHojeAdmin();
+  } catch (err) {
+    alert(err.message);
   }
 }

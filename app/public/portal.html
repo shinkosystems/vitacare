@@ -2,6 +2,7 @@
 <html lang="pt-BR" class="h-full bg-[#f5f5f7]">
 <head>
   <meta charset="UTF-8">
+  <base href="/vitacare/">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
   <title>Portal do Cliente RH — VitaCare Ocupacional</title>
   
@@ -80,8 +81,11 @@
     <!-- Top Navigation Bar (Apple Toolbar HIG) -->
     <header class="bg-white/95 backdrop-blur-xl border-b border-[#e5e5ea] px-4 sm:px-6 md:px-8 py-3 flex items-center justify-between shrink-0 shadow-2xs z-20">
       
-      <!-- Lado Esquerdo: Identidade da Empresa -->
-      <div class="flex items-center gap-3 min-w-0">
+      <!-- Lado Esquerdo: Logo VitaCare & Identidade da Empresa (clique volta ao início) -->
+      <button type="button" onclick="trocarAbaPortal('dashboard')" title="Voltar para o início"
+        class="flex items-center gap-3 min-w-0 text-left cursor-pointer hover:opacity-85 active:scale-[0.99] transition focus:outline-none">
+        <img src="img/logo-vitacare.png" alt="VitaCare" class="h-6 sm:h-7 w-auto object-contain hidden sm:block shrink-0">
+        <div class="h-5 w-px bg-[#e5e5ea] hidden sm:block shrink-0"></div>
         <div class="w-9 h-9 sm:w-10 sm:h-10 rounded-2xl bg-blue-50 text-[#0071e3] border border-blue-200/60 flex items-center justify-center shadow-2xs shrink-0 font-bold text-xs sm:text-sm">
           <span id="nav-empresa-iniciais">EC</span>
         </div>
@@ -92,10 +96,16 @@
           </div>
           <p id="nav-empresa-cnpj" class="text-[11px] text-[#86868b] font-mono truncate">CNPJ: 00.000.000/0001-00</p>
         </div>
-      </div>
+      </button>
 
       <!-- Lado Direito: Perfil RH & Logout -->
-      <div class="flex items-center gap-3 shrink-0">
+      <div class="flex items-center gap-2.5 sm:gap-3 shrink-0">
+        <!-- Seletor Rápido de Empresa (Exclusivo Modo Admin) -->
+        <div id="portal-admin-switcher" class="hidden items-center gap-1.5 bg-amber-50 border border-amber-200/80 px-2.5 py-1 rounded-xl text-xs">
+          <span class="text-amber-800 font-bold text-[10px] uppercase hidden sm:inline">Empresa:</span>
+          <select id="portal-admin-empresa-select" onchange="alternarEmpresaAdminPortal(this.value)"
+            class="bg-transparent text-amber-900 font-semibold text-xs focus:outline-none cursor-pointer max-w-[140px] sm:max-w-[220px] truncate"></select>
+        </div>
         <div class="hidden sm:block text-right">
           <div id="nav-usuario-nome" class="text-xs font-bold text-[#1d1d1f]">Gestor RH</div>
           <div id="nav-usuario-email" class="text-[10px] text-[#86868b] truncate max-w-[150px]">rh@empresa.com</div>
@@ -336,46 +346,83 @@
 
               <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label class="block text-xs font-semibold text-slate-700 mb-1">Tipo de Exame</label>
-                  <select id="solicitar-tipo-exame" required
+                  <label class="block text-xs font-semibold text-slate-700 mb-1">Tipo de Exame Ocupacional</label>
+                  <select id="solicitar-tipo-exame" required onchange="aoMudarTipoExame(this.value)"
                     class="w-full px-3.5 py-2.5 bg-[#fbfbfd] border border-[#e5e5ea] rounded-xl text-xs text-[#1d1d1f] focus:outline-none focus:ring-2 focus:ring-[#0071e3]">
-                    <option value="Periodico">Periódico (Renovação)</option>
-                    <option value="Admissional">Admissional (Novo Vínculo)</option>
-                    <option value="Demissional">Demissional (Rescisão)</option>
-                    <option value="Mudanca de Risco">Mudança de Função / Riscos</option>
-                    <option value="Retorno ao Trabalho">Retorno ao Trabalho (>30 dias)</option>
+                    <option value="Periodico">Periódico (Renovação Obrigatória)</option>
+                    <option value="Admissional">Admissional (Novo Vínculo / eSocial)</option>
+                    <option value="Demissional">Demissional (Rescisão Contratual)</option>
+                    <option value="Mudanca de Risco">Mudança de Função / Riscos Ocupacionais</option>
+                    <option value="Retorno ao Trabalho">Retorno ao Trabalho (Afastamento >30d)</option>
                   </select>
                 </div>
 
                 <div>
-                  <label class="block text-xs font-semibold text-slate-700 mb-1">Turno de Preferência</label>
-                  <select id="solicitar-turno"
+                  <label class="block text-xs font-semibold text-slate-700 mb-1">Local de Atendimento</label>
+                  <select id="solicitar-local"
                     class="w-full px-3.5 py-2.5 bg-[#fbfbfd] border border-[#e5e5ea] rounded-xl text-xs text-[#1d1d1f] focus:outline-none focus:ring-2 focus:ring-[#0071e3]">
-                    <option value="Manhã (08h às 12h)">Manhã (08h às 12h)</option>
-                    <option value="Tarde (13h às 17h)">Tarde (13h às 17h)</option>
-                    <option value="Qualquer Horário">Qualquer Horário</option>
+                    <option value="Clínica VitaCare (Sede Central)">Clínica VitaCare (Sede Central)</option>
+                    <option value="Rede Credenciada Parceira">Rede Credenciada Parceira (Outra Cidade/Bairro)</option>
                   </select>
                 </div>
               </div>
 
-              <div>
-                <label class="block text-xs font-semibold text-slate-700 mb-1">Data Desejada para o Exame</label>
-                <input type="date" id="solicitar-data-preferencial"
-                  class="w-full px-3.5 py-2.5 bg-[#fbfbfd] border border-[#e5e5ea] rounded-xl text-xs text-[#1d1d1f] focus:outline-none focus:ring-2 focus:ring-[#0071e3]">
+              <!-- Seleção de Data e Grade de Horários da Clínica em Tempo Real -->
+              <div class="space-y-2 pt-1 border-t border-[#f2f2f7]">
+                <div>
+                  <label class="block text-xs font-semibold text-slate-700 mb-1 flex items-center justify-between">
+                    <span>Data do Atendimento</span>
+                    <span id="label-dia-semana" class="text-[10px] font-bold text-amber-800"></span>
+                  </label>
+                  <input type="date" id="solicitar-data-agendamento" onchange="carregarSlotsDataPortal(this.value)" required
+                    class="w-full px-3.5 py-2.5 bg-[#fbfbfd] border border-[#e5e5ea] rounded-xl text-xs text-[#1d1d1f] focus:outline-none focus:ring-2 focus:ring-[#0071e3]">
+                </div>
+
+                <!-- Painel de Horários Disponíveis da Clínica -->
+                <div>
+                  <label class="block text-xs font-semibold text-slate-700 mb-1.5 flex items-center justify-between">
+                    <span>Horário do Exame (Blocos com Vagas Definidas pelo Gestor)</span>
+                    <span id="slot-selecionado-texto" class="text-[11px] font-bold text-[#0071e3]">Nenhum horário selecionado</span>
+                  </label>
+                  <input type="hidden" id="solicitar-hora-slot" required>
+                  <input type="hidden" id="solicitar-turno-slot" value="manha">
+
+                  <div id="portal-slots-container" class="p-3.5 bg-[#fbfbfd] border border-[#e5e5ea] rounded-2xl min-h-[90px] flex items-center justify-center text-center text-xs text-[#86868b]">
+                    Selecione uma data acima para carregar a grade de disponibilidade em tempo real da clínica.
+                  </div>
+                </div>
+              </div>
+
+              <!-- Requisitos Clínicos de Preparo (Alerta Anti-Erro) -->
+              <div class="bg-amber-50/70 border border-amber-200/80 rounded-2xl p-3.5 space-y-2">
+                <div class="text-[11px] font-bold text-amber-950 uppercase tracking-wide flex items-center gap-1.5">
+                  <i data-feather="alert-circle" class="w-3.5 h-3.5 text-amber-700"></i>
+                  <span>Requisitos Clínicos do Colaborador</span>
+                </div>
+                <div class="space-y-1.5 text-xs text-slate-700">
+                  <label class="flex items-center gap-2 cursor-pointer">
+                    <input type="checkbox" id="check-jejum" class="rounded text-[#0071e3] focus:ring-0">
+                    <span><strong>Jejum de 8 horas</strong> (obrigatório caso haja exames laboratoriais de sangue)</span>
+                  </label>
+                  <label class="flex items-center gap-2 cursor-pointer">
+                    <input type="checkbox" id="check-repouso-acustico" class="rounded text-[#0071e3] focus:ring-0">
+                    <span><strong>Repouso Auditivo de 14 horas</strong> (obrigatório caso haja Audiometria)</span>
+                  </label>
+                </div>
               </div>
 
               <div>
-                <label class="block text-xs font-semibold text-slate-700 mb-1">Observações para a Clínica (Opcional)</label>
-                <textarea id="solicitar-observacoes" rows="3" placeholder="Exames complementares solicitados, restrições ou horários específicos do colaborador..."
+                <label class="block text-xs font-semibold text-slate-700 mb-1">Observações para a Equipe Médica (Opcional)</label>
+                <textarea id="solicitar-observacoes" rows="2" placeholder="Ex: colaborador usa óculos de grau, possui prótese ou restrição de mobilidade..."
                   class="w-full px-3.5 py-2.5 bg-[#fbfbfd] border border-[#e5e5ea] rounded-xl text-xs text-[#1d1d1f] focus:outline-none focus:ring-2 focus:ring-[#0071e3]"></textarea>
               </div>
 
-              <div id="solicitar-feedback" class="hidden p-3 rounded-xl text-xs"></div>
+              <div id="solicitar-feedback" class="hidden p-3.5 rounded-xl text-xs"></div>
 
               <button type="submit" id="btn-enviar-solicitacao"
                 class="w-full py-3 bg-[#0071e3] hover:bg-[#0077ed] text-white rounded-xl text-xs font-bold shadow-xs transition active:scale-98 flex items-center justify-center gap-2">
-                <i data-feather="send" class="w-4 h-4"></i>
-                <span>Enviar Solicitação de Agendamento</span>
+                <i data-feather="check-circle" class="w-4 h-4"></i>
+                <span>Confirmar Agendamento & Emitir Guia</span>
               </button>
             </form>
 
@@ -560,6 +607,6 @@
   </div>
 
   <!-- Script do Portal -->
-  <script src="/js/portal.js"></script>
+  <script src="/vitacare/js/portal.js?v=20261126_1520"></script>
 </body>
 </html>
