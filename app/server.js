@@ -3613,11 +3613,11 @@ app.get('/api/agenda/recepcao', authMiddleware, async (req, res) => {
   }
 });
 
-// 7. Atualizar Status do Atendimento na Recepção (Compareceu / Ausente / Concluído)
+// 7. Atualizar Status do Atendimento na Recepção (Confirmado / Compareceu / Ausente / Concluído)
 app.patch('/api/agenda/agendamentos/:id/status', authMiddleware, async (req, res) => {
   const { id } = req.params;
   const { status } = req.body;
-  const validStatus = ['agendado', 'compareceu', 'em_atendimento', 'concluido', 'ausente', 'cancelado'];
+  const validStatus = ['agendado', 'confirmado', 'compareceu', 'em_atendimento', 'concluido', 'ausente', 'cancelado'];
 
   if (!validStatus.includes(status)) {
     return res.status(400).json({ error: `Status inválido. Use: ${validStatus.join(', ')}` });
@@ -3636,10 +3636,11 @@ app.patch('/api/agenda/agendamentos/:id/status', authMiddleware, async (req, res
     }
 
     const agendamento = result.rows[0];
-    // Se compareceu ou concluiu, atualiza a coluna do Kanban correspondente se existir
+    // Se compareceu, confirmou ou concluiu, atualiza a coluna do Kanban correspondente se existir
     if (agendamento.demanda_id) {
       let novaColuna = null;
-      if (status === 'compareceu' || status === 'em_atendimento') novaColuna = 'em_agendamento';
+      if (status === 'confirmado') novaColuna = 'em_agendamento';
+      if (status === 'compareceu' || status === 'em_atendimento') novaColuna = 'aguardando_exame';
       if (status === 'concluido') novaColuna = 'concluido';
       if (novaColuna) {
         await pool.query('UPDATE demandas_kanban SET status_coluna = $1, updated_at = CURRENT_TIMESTAMP WHERE id = $2', [novaColuna, agendamento.demanda_id]);
@@ -3649,6 +3650,64 @@ app.patch('/api/agenda/agendamentos/:id/status', authMiddleware, async (req, res
     return res.json({ success: true, agendamento });
   } catch (err) {
     return res.status(500).json({ error: 'Erro ao atualizar status do agendamento' });
+  }
+});
+
+// 8. Listar Todos os Requerimentos de Agendamento (Fila da Equipe de Agendamento)
+app.get('/api/agenda/requerimentos', authMiddleware, async (req, res) => {
+  const { status, limit } = req.query;
+
+  try {
+    let query = `
+      SELECT a.*, 
+             e.razao_social as empresa_nome, e.nome_fantasia as empresa_fantasia, e.cnpj as empresa_cnpj, e.telefone_whatsapp as empresa_whatsapp,
+             c.cpf as colab_cpf_cadastrado, c.setor as colab_setor,
+             d.titulo as demanda_titulo, d.status_coluna as demanda_status
+      FROM agendamentos_aso a
+      JOIN empresas_clientes e ON a.empresa_id = e.id
+      LEFT JOIN colaboradores c ON a.colaborador_id = c.id
+      LEFT JOIN demandas_kanban d ON a.demanda_id = d.id
+      WHERE 1=1
+    `;
+    const params = [];
+    if (status && status !== 'todos') {
+      params.push(status);
+      query += ` AND a.status = $${params.length}`;
+    }
+    query += ` ORDER BY a.created_at DESC, a.data_agendamento ASC LIMIT ${parseInt(limit, 10) || 100}`;
+
+    const result = await pool.query(query, params);
+    return res.json({
+      total: result.rows.length,
+      requerimentos: result.rows
+    });
+  } catch (err) {
+    console.error('[Requerimentos Error]:', err);
+    return res.status(500).json({ error: 'Erro ao carregar requerimentos de agendamento' });
+  }
+});
+
+// 9. Dados Completos da Guia de Encaminhamento ASO (Impressão e Emissão)
+app.get('/api/agenda/agendamentos/:id/guia', authMiddleware, async (req, res) => {
+  const { id } = req.params;
+  try {
+    const result = await pool.query(
+      `SELECT a.*, 
+              e.razao_social as empresa_nome, e.nome_fantasia as empresa_fantasia, e.cnpj as empresa_cnpj, e.endereco as empresa_endereco, e.telefone_whatsapp as empresa_whatsapp,
+              c.cpf as colab_cpf_cadastrado, c.setor as colab_setor, c.data_nascimento as colab_nascimento, c.rg as colab_rg
+       FROM agendamentos_aso a
+       JOIN empresas_clientes e ON a.empresa_id = e.id
+       LEFT JOIN colaboradores c ON a.colaborador_id = c.id
+       WHERE a.id = $1`,
+      [id]
+    );
+    if (result.rows.length === 0) {
+      return res.status(404).json({ error: 'Guia de agendamento não encontrada' });
+    }
+    return res.json(result.rows[0]);
+  } catch (err) {
+    console.error('[Guia Error]:', err);
+    return res.status(500).json({ error: 'Erro ao carregar guia de agendamento' });
   }
 });
 

@@ -2417,6 +2417,7 @@ function trocarAbaAdmin(aba) {
     if (btnAgenda) btnAgenda.className = deskOn;
     if (mBtnAgenda) mBtnAgenda.className = mobOn;
     subAgenda?.classList.remove('hidden');
+    carregarRequerimentosAgendaAdmin();
     carregarGradeAgendaAdmin();
     carregarRecepcaoHojeAdmin();
   } else {
@@ -4603,7 +4604,231 @@ async function atualizarStatusAgendamentoAdmin(id, status) {
     });
     if (!res.ok) throw new Error('Erro ao atualizar status');
     carregarRecepcaoHojeAdmin();
+    carregarRequerimentosAgendaAdmin();
   } catch (err) {
     alert(err.message);
   }
+}
+
+// ==============================================================================
+// FILA DE NOVOS REQUERIMENTOS DE AGENDAMENTO (EQUIPE DE AGENDAMENTO)
+// ==============================================================================
+let requerimentosAgendaCache = [];
+let filtroRequerimentosAtual = 'todos';
+
+function filtrarRequerimentosAgenda(status) {
+  filtroRequerimentosAtual = status;
+  ['todos', 'agendado', 'confirmado', 'concluido'].forEach(s => {
+    const btn = document.getElementById(`req-filtro-${s}`);
+    if (btn) {
+      if (s === status) {
+        btn.className = 'px-3 py-1 rounded-lg text-xs font-semibold bg-white text-[#1d1d1f] shadow-xs transition';
+      } else {
+        btn.className = 'px-3 py-1 rounded-lg text-xs font-medium text-[#86868b] hover:text-[#1d1d1f] transition';
+      }
+    }
+  });
+  carregarRequerimentosAgendaAdmin(status);
+}
+
+async function carregarRequerimentosAgendaAdmin(statusFiltro) {
+  const tbody = document.getElementById('agenda-requerimentos-tabela-corpo');
+  const badgeContador = document.getElementById('badge-total-requerimentos');
+  const status = statusFiltro !== undefined ? statusFiltro : filtroRequerimentosAtual;
+  if (!tbody) return;
+
+  try {
+    const res = await fetch(`${API_BASE}/api/agenda/requerimentos?status=${status}`, {
+      headers: { 'Authorization': `Bearer ${token}` }
+    });
+    if (!res.ok) throw new Error('Erro ao carregar novos requerimentos');
+    const data = await res.json();
+    const reqs = data.requerimentos || [];
+    requerimentosAgendaCache = reqs;
+
+    if (badgeContador) {
+      const pendentes = reqs.filter(r => r.status === 'agendado').length;
+      badgeContador.textContent = `${pendentes} Pendente${pendentes === 1 ? '' : 's'} (${reqs.length} total)`;
+    }
+
+    if (reqs.length === 0) {
+      tbody.innerHTML = `<tr><td colspan="8" class="p-8 text-center text-xs text-[#86868b]">Nenhum requerimento de agendamento encontrado para este filtro.</td></tr>`;
+      return;
+    }
+
+    const badgeStatusMap = {
+      agendado: '<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-50 text-amber-800 border border-amber-200/80">Novo / Aguardando</span>',
+      confirmado: '<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-blue-50 text-[#0071e3] border border-blue-200/60">Confirmado</span>',
+      compareceu: '<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-purple-50 text-purple-800 border border-purple-200/60">Na Recepção</span>',
+      concluido: '<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-800 border border-emerald-200/60">Atendido</span>',
+      ausente: '<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-50 text-rose-800 border border-rose-200/60">Ausente</span>',
+      cancelado: '<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 text-slate-500 border border-slate-200">Cancelado</span>'
+    };
+
+    tbody.innerHTML = reqs.map(r => {
+      const hora = r.hora_agendamento ? r.hora_agendamento.substring(0, 5) : '—';
+      const dataFormatada = r.data_agendamento ? r.data_agendamento.split('-').reverse().join('/') : '—';
+      const badge = badgeStatusMap[r.status] || r.status;
+      const criadoEm = r.created_at ? new Date(r.created_at).toLocaleDateString('pt-BR') : '';
+
+      return `
+        <tr class="hover:bg-[#fbfbfd] transition">
+          <td class="px-4 py-3">
+            <div class="font-mono font-bold text-xs text-[#0071e3]">${escapeHTML(r.guia_numero || 'S/N')}</div>
+            <div class="text-[10px] text-[#86868b]">Solicitado: ${criadoEm}</div>
+          </td>
+          <td class="px-4 py-3">
+            <div class="font-bold text-xs text-[#1d1d1f]">${escapeHTML(r.colaborador_nome)}</div>
+            <div class="text-[10px] text-[#86868b] font-mono">${r.colaborador_cpf || 'Sem CPF'}</div>
+          </td>
+          <td class="px-4 py-3 text-xs text-slate-600">${escapeHTML(r.colaborador_cargo || 'Geral')}</td>
+          <td class="px-4 py-3">
+            <div class="text-xs font-semibold text-[#1d1d1f] truncate max-w-[200px]">${escapeHTML(r.empresa_fantasia || r.empresa_nome)}</div>
+            <div class="text-[10px] text-[#86868b] font-mono">${r.empresa_cnpj || ''}</div>
+          </td>
+          <td class="px-4 py-3">
+            <span class="px-2 py-0.5 rounded-md text-[10px] font-bold bg-slate-100 text-slate-800 border border-slate-200">
+              ${escapeHTML(r.tipo_exame)}
+            </span>
+          </td>
+          <td class="px-4 py-3">
+            <div class="font-semibold text-xs text-[#1d1d1f]">${dataFormatada}</div>
+            <div class="font-mono text-[11px] text-[#86868b]">às ${hora}</div>
+          </td>
+          <td class="px-4 py-3 text-center">${badge}</td>
+          <td class="px-4 py-3 text-right">
+            <div class="flex items-center justify-end gap-1.5">
+              ${r.status === 'agendado' ? `
+                <button onclick="confirmarRequerimentoAgenda('${r.id}')" title="Confirmar Agendamento"
+                  class="px-2.5 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-800 text-[11px] font-semibold border border-emerald-200/60 shadow-2xs transition">
+                  Confirmar
+                </button>
+              ` : ''}
+              <button onclick="abrirModalGuiaAso('${r.id}')" title="Visualizar e Imprimir Guia ASO"
+                class="px-2.5 py-1 rounded-lg bg-white hover:bg-[#f5f5f7] text-[#1d1d1f] text-[11px] font-semibold border border-[#d2d2d7] shadow-2xs transition flex items-center gap-1">
+                <i data-feather="file-text" class="w-3 h-3 text-[#0071e3]"></i>
+                <span>Guia</span>
+              </button>
+            </div>
+          </td>
+        </tr>
+      `;
+    }).join('');
+
+    if (window.feather) feather.replace();
+  } catch (err) {
+    tbody.innerHTML = `<tr><td colspan="8" class="p-6 text-center text-xs text-rose-600">${escapeHTML(err.message)}</td></tr>`;
+  }
+}
+
+async function confirmarRequerimentoAgenda(id) {
+  try {
+    const res = await fetch(`${API_BASE}/api/agenda/agendamentos/${id}/status`, {
+      method: 'PATCH',
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': `Bearer ${token}`
+      },
+      body: JSON.stringify({ status: 'confirmado' })
+    });
+    if (!res.ok) throw new Error('Erro ao confirmar agendamento');
+    carregarRequerimentosAgendaAdmin();
+    carregarRecepcaoHojeAdmin();
+  } catch (err) {
+    alert(err.message);
+  }
+}
+
+async function abrirModalGuiaAso(id) {
+  const modal = document.getElementById('modal-guia-aso');
+  const container = document.getElementById('guia-aso-printable-content');
+  if (!modal || !container) return;
+
+  container.innerHTML = '<div class="p-8 text-center text-xs text-[#86868b]">Carregando dados da guia...</div>';
+  modal.classList.remove('hidden');
+
+  try {
+    const res = await fetch(`${API_BASE}/api/agenda/agendamentos/${id}/guia`, {
+      headers: { 'Authorization': `Bearer ${token}` }
+    });
+    if (!res.ok) throw new Error('Erro ao obter guia');
+    const g = await res.json();
+
+    const dataFormatada = g.data_agendamento ? g.data_agendamento.split('-').reverse().join('/') : '—';
+    const hora = g.hora_agendamento ? g.hora_agendamento.substring(0, 5) : '—';
+
+    container.innerHTML = `
+      <div class="border border-[#e5e5ea] rounded-2xl p-6 bg-white space-y-6">
+        <!-- Cabeçalho Oficial -->
+        <div class="flex items-center justify-between border-b border-[#e5e5ea] pb-4">
+          <div>
+            <h3 class="text-base font-bold text-[#1d1d1f]">VitaCare Ocupacional</h3>
+            <p class="text-[11px] text-[#86868b]">Medicina e Segurança do Trabalho • CNPJ: 28.528.167/0001-38</p>
+            <p class="text-[11px] text-[#86868b]">Local: ${escapeHTML(g.local_atendimento || 'Clínica VitaCare (Sede)')}</p>
+          </div>
+          <div class="text-right">
+            <span class="text-[10px] uppercase font-bold text-[#86868b]">Guia de Encaminhamento</span>
+            <div class="text-sm font-mono font-bold text-[#0071e3]">${escapeHTML(g.guia_numero || '—')}</div>
+            <span class="inline-block mt-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-amber-50 text-amber-800 border border-amber-200">
+              ${escapeHTML(g.tipo_exame ? g.tipo_exame.toUpperCase() : 'ASO')}
+            </span>
+          </div>
+        </div>
+
+        <!-- Dados da Empresa -->
+        <div class="bg-[#fbfbfd] p-3.5 rounded-xl border border-[#f2f2f7] space-y-1">
+          <div class="text-[10px] font-bold uppercase tracking-wider text-[#86868b]">Dados do Empregador / Empresa</div>
+          <div class="text-xs font-bold text-[#1d1d1f]">${escapeHTML(g.empresa_nome)}</div>
+          <div class="text-[11px] text-slate-600">CNPJ: <span class="font-mono">${g.empresa_cnpj || '—'}</span> • WhatsApp: ${g.empresa_whatsapp || '—'}</div>
+        </div>
+
+        <!-- Dados do Colaborador -->
+        <div class="grid grid-cols-2 gap-3 bg-[#fbfbfd] p-3.5 rounded-xl border border-[#f2f2f7]">
+          <div>
+            <div class="text-[10px] font-bold uppercase tracking-wider text-[#86868b]">Colaborador(a)</div>
+            <div class="text-xs font-bold text-[#1d1d1f]">${escapeHTML(g.colaborador_nome)}</div>
+            <div class="text-[11px] text-slate-600">CPF: <span class="font-mono">${g.colaborador_cpf || '—'}</span></div>
+          </div>
+          <div>
+            <div class="text-[10px] font-bold uppercase tracking-wider text-[#86868b]">Função / Setor</div>
+            <div class="text-xs font-semibold text-[#1d1d1f]">${escapeHTML(g.colaborador_cargo || 'A definir')}</div>
+            <div class="text-[11px] text-slate-600">Setor: ${escapeHTML(g.colab_setor || 'Operacional')}</div>
+          </div>
+        </div>
+
+        <!-- Dados do Agendamento -->
+        <div class="bg-blue-50/70 p-4 rounded-xl border border-blue-200/60 space-y-2">
+          <div class="text-[10px] font-bold uppercase tracking-wider text-[#0071e3]">Data & Horário Reservado</div>
+          <div class="text-sm font-bold text-[#1d1d1f] flex items-center gap-2">
+            <span>📅 ${dataFormatada}</span>
+            <span>⏰ ${hora}</span>
+          </div>
+          <p class="text-[11px] text-slate-700">Apresentar este documento ou o número da guia na recepção da clínica com 10 minutos de antecedência munido de documento oficial com foto (RG ou CNH).</p>
+        </div>
+
+        <!-- Instruções de Preparo -->
+        <div class="text-[11px] text-slate-600 space-y-1 border-t border-[#f2f2f7] pt-3">
+          <div class="font-bold text-[#1d1d1f]">Orientações Clínicas Importantes:</div>
+          <ul class="list-disc pl-4 space-y-0.5 text-[10px]">
+            <li>Para exames laboratoriais complementares com dosagem de glicemia ou perfil lipídico, recomenda-se jejum de 8 a 12 horas.</li>
+            <li>Para audiometria, necessário repouso acústico de no mínimo 14 horas antes do teste.</li>
+            <li>Caso utilize óculos de grau, favor levar para avaliação de acuidade visual.</li>
+          </ul>
+        </div>
+      </div>
+    `;
+
+    if (window.feather) feather.replace();
+  } catch (err) {
+    container.innerHTML = `<div class="p-6 text-center text-xs text-rose-600">${escapeHTML(err.message)}</div>`;
+  }
+}
+
+function fecharModalGuiaAso() {
+  const modal = document.getElementById('modal-guia-aso');
+  if (modal) modal.classList.add('hidden');
+}
+
+function imprimirGuiaAsoModal() {
+  window.print();
 }
