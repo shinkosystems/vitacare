@@ -3285,7 +3285,7 @@ async function carregarWhiteLabelDoCliente(empresaId) {
   if (!empresaId) return;
   try {
     const token = localStorage.getItem('vitacare_token');
-    const res = await fetch(`/api/empresas/${empresaId}/white-label`, {
+    const res = await fetch(`${API_BASE}/api/empresas/${empresaId}/white-label`, {
       headers: { 'Authorization': `Bearer ${token}` }
     });
     if (!res.ok) throw new Error('Não foi possível carregar dados de White Label');
@@ -3396,7 +3396,7 @@ async function salvarConfiguracaoWhiteLabel() {
 
   try {
     const token = localStorage.getItem('vitacare_token');
-    const res = await fetch(`/api/empresas/${empresaId}/white-label`, {
+    const res = await fetch(`${API_BASE}/api/empresas/${empresaId}/white-label`, {
       method: 'PUT',
       headers: {
         'Content-Type': 'application/json',

@@ -3,6 +3,7 @@
  * VitaCare Ocupacional • Shinkō Systems
  */
 
+const VITINHO_API_BASE = window.location.pathname.startsWith('/vitacare') ? '/vitacare' : '';
 let historicoVitinho = [];
 let vitinhoProcessando = false;
 let empresasVitinhoCache = [];
@@ -40,7 +41,7 @@ async function carregarEmpresasParaVitinho() {
   if (empresasVitinhoCache.length > 0) return empresasVitinhoCache;
   try {
     const token = localStorage.getItem('vitacare_token');
-    const res = await fetch('/api/empresas?limite=1000', {
+    const res = await fetch(`${VITINHO_API_BASE}/api/empresas?limite=1000`, {
       headers: { 'Authorization': `Bearer ${token}` }
     });
     if (res.ok) {
@@ -107,7 +108,7 @@ async function enviarMensagemVitinho() {
 
   try {
     const token = localStorage.getItem('vitacare_token');
-    const res = await fetch('/api/vitinho/chat', {
+    const res = await fetch(`${VITINHO_API_BASE}/api/vitinho/chat`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
