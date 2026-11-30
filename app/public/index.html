@@ -213,6 +213,12 @@
               <span class="truncate">Demandas (Kanban)</span>
             </button>
 
+            <button id="nav-btn-calendario" onclick="trocarAbaPrincipal('calendario')"
+              class="w-full px-3 py-2.5 rounded-xl text-xs font-medium text-[#515154] hover:text-[#1d1d1f] hover:bg-[#f5f5f7] transition-all flex items-center gap-3">
+              <i data-feather="clock" class="w-4 h-4 shrink-0 text-[#0071e3]"></i>
+              <span class="truncate">Calendário & SLA</span>
+            </button>
+
             <button id="nav-btn-agenda" onclick="trocarAbaPrincipal('agenda')"
               class="w-full px-3 py-2.5 rounded-xl text-xs font-medium text-[#515154] hover:text-[#1d1d1f] hover:bg-[#f5f5f7] transition-all flex items-center gap-3">
               <i data-feather="calendar" class="w-4 h-4 shrink-0 text-amber-600"></i>
@@ -223,6 +229,12 @@
               class="w-full px-3 py-2.5 rounded-xl text-xs font-medium text-[#515154] hover:text-[#1d1d1f] hover:bg-[#f5f5f7] transition-all flex items-center gap-3">
               <i data-feather="briefcase" class="w-4 h-4 shrink-0"></i>
               <span class="truncate">Empresas & Clientes</span>
+            </button>
+
+            <button id="nav-btn-arquivos" onclick="trocarAbaPrincipal('arquivos')"
+              class="w-full px-3 py-2.5 rounded-xl text-xs font-medium text-[#515154] hover:text-[#1d1d1f] hover:bg-[#f5f5f7] transition-all flex items-center gap-3">
+              <i data-feather="hard-drive" class="w-4 h-4 shrink-0 text-amber-600"></i>
+              <span class="truncate">Arquivos (Servidor Dell)</span>
             </button>
 
             <button id="nav-btn-inspecoes" onclick="trocarAbaPrincipal('inspecoes')"
@@ -602,6 +614,159 @@
     </main>
 
     <!-- ======================================================================= -->
+    <!-- 3B. VIEW: CALENDÁRIO INTEGRADO POR USUÁRIO (MATRIZ + INDIVIDUAL + SLA)  -->
+    <!-- [VITA-DEM-06]                                                           -->
+    <!-- ======================================================================= -->
+    <main id="calendario-section" class="flex-1 flex flex-col overflow-hidden hidden bg-[#f5f5f7]">
+      <!-- Barra Superior -->
+      <div class="py-3 px-4 sm:px-6 bg-white/95 backdrop-blur-xl border-b border-[#e5e5ea] flex flex-wrap items-center justify-between gap-3 shrink-0">
+        <div class="flex items-center gap-3 flex-wrap">
+          <div>
+            <h2 class="text-base sm:text-lg font-bold text-[#1d1d1f] tracking-tight leading-tight">Calendário Integrado & SLA</h2>
+            <p class="text-[11px] text-[#86868b]">Visão Matriz e Individual por profissional, empresas, trava de agenda e compartilhamento</p>
+          </div>
+          <!-- Toggle Matriz vs Individual -->
+          <div class="bg-[#ebebed] p-1 rounded-2xl flex items-center gap-0.5">
+            <button id="cal-escopo-matriz" onclick="trocarEscopoCalendario('matriz')" class="px-3.5 py-1.5 rounded-xl bg-white text-[#1d1d1f] font-semibold text-xs shadow-xs transition-all">Matriz da Equipe</button>
+            <button id="cal-escopo-meu" onclick="trocarEscopoCalendario('meu')" class="px-3.5 py-1.5 rounded-xl text-[#86868b] hover:text-[#1d1d1f] text-xs font-medium transition-all">Meu Calendário</button>
+          </div>
+        </div>
+
+        <div class="flex items-center gap-2 flex-wrap">
+          <div class="flex items-center bg-[#f5f5f7] border border-[#e5e5ea] rounded-xl p-0.5">
+            <button onclick="navegarMesCalendario(-1)" class="p-1.5 rounded-lg hover:bg-white text-[#1d1d1f] transition" title="Mês Anterior">
+              <i data-feather="chevron-left" class="w-4 h-4"></i>
+            </button>
+            <span id="cal-mes-titulo" class="px-3 text-xs font-bold text-[#1d1d1f] min-w-[130px] text-center">Novembro 2026</span>
+            <button onclick="navegarMesCalendario(1)" class="p-1.5 rounded-lg hover:bg-white text-[#1d1d1f] transition" title="Próximo Mês">
+              <i data-feather="chevron-right" class="w-4 h-4"></i>
+            </button>
+          </div>
+          <button onclick="navegarMesCalendario(0)" class="px-3 py-1.5 rounded-xl bg-[#ebebed] hover:bg-[#e0e0e6] text-xs font-semibold text-[#1d1d1f] transition">Hoje</button>
+          <button onclick="abrirModalCalendarioGlobal()" class="px-3.5 py-2 rounded-xl bg-[#0071e3] hover:bg-[#0077ed] text-white text-xs font-semibold flex items-center gap-1.5 shadow-xs transition">
+            <i data-feather="plus" class="w-3.5 h-3.5"></i>
+            <span>Novo Compromisso / Trava</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Filtros & KPIs -->
+      <div class="px-4 sm:px-6 py-3 bg-[#fbfbfd] border-b border-[#e5e5ea] flex flex-wrap items-center justify-between gap-3 shrink-0">
+        <div class="flex flex-wrap items-center gap-2">
+          <select id="cal-filtro-operador" onchange="aplicarFiltrosCalendario()" class="px-3 py-1.5 rounded-xl bg-white border border-[#d2d2d7] text-xs text-[#1d1d1f] focus:outline-none focus:border-[#0071e3]">
+            <option value="">Todos os Profissionais</option>
+          </select>
+          <select id="cal-filtro-empresa" onchange="aplicarFiltrosCalendario()" class="px-3 py-1.5 rounded-xl bg-white border border-[#d2d2d7] text-xs text-[#1d1d1f] max-w-[200px] focus:outline-none focus:border-[#0071e3]">
+            <option value="">Todas as Empresas</option>
+          </select>
+          <select id="cal-filtro-tipo" onchange="aplicarFiltrosCalendario()" class="px-3 py-1.5 rounded-xl bg-white border border-[#d2d2d7] text-xs text-[#1d1d1f] focus:outline-none focus:border-[#0071e3]">
+            <option value="todos">Todos os Tipos</option>
+            <option value="reuniao">Reuniões</option>
+            <option value="vistoria">Vistorias / Campo</option>
+            <option value="treinamento">Treinamentos</option>
+            <option value="trava">Travas de Agenda</option>
+            <option value="kanban">Demandas Kanban</option>
+            <option value="aso">Exames ASO</option>
+            <option value="vencimento">Vencimentos PGR/PCMSO</option>
+          </select>
+          <select id="cal-filtro-sla" onchange="aplicarFiltrosCalendario()" class="px-3 py-1.5 rounded-xl bg-white border border-[#d2d2d7] text-xs text-[#1d1d1f] focus:outline-none focus:border-[#0071e3]">
+            <option value="todos">Todos SLAs</option>
+            <option value="atrasado">SLA Atrasado</option>
+            <option value="hoje">Vence Hoje</option>
+            <option value="em_dia">No Prazo</option>
+            <option value="concluido">Concluídos</option>
+          </select>
+        </div>
+
+        <div class="flex items-center gap-2 text-[11px] font-semibold">
+          <span class="px-2.5 py-1 rounded-xl bg-white border border-[#e5e5ea] text-[#1d1d1f]">Total: <b id="cal-kpi-total">0</b></span>
+          <span class="px-2.5 py-1 rounded-xl bg-rose-50 border border-rose-200 text-rose-700">Atrasados: <b id="cal-kpi-atrasados">0</b></span>
+          <span class="px-2.5 py-1 rounded-xl bg-amber-50 border border-amber-200 text-amber-800">Hoje: <b id="cal-kpi-hoje">0</b></span>
+          <span class="px-2.5 py-1 rounded-xl bg-blue-50 border border-blue-200 text-blue-700">No Prazo: <b id="cal-kpi-emdia">0</b></span>
+          <span class="px-2.5 py-1 rounded-xl bg-zinc-100 border border-zinc-200 text-zinc-700">🔒 Travas: <b id="cal-kpi-travas">0</b></span>
+        </div>
+      </div>
+
+      <!-- Grade Mensal + Painel Lateral do Dia -->
+      <div class="flex-1 flex flex-col lg:flex-row min-h-0 overflow-hidden">
+        <!-- Grade -->
+        <div class="flex-1 overflow-auto p-4">
+          <div class="bg-white rounded-2xl border border-[#e5e5ea] shadow-2xs overflow-hidden min-w-[640px]">
+            <div class="grid grid-cols-7 bg-[#fbfbfd] border-b border-[#e5e5ea] text-[11px] font-bold uppercase tracking-wider text-[#86868b] text-center">
+              <div class="py-2.5">Dom</div>
+              <div class="py-2.5">Seg</div>
+              <div class="py-2.5">Ter</div>
+              <div class="py-2.5">Qua</div>
+              <div class="py-2.5">Qui</div>
+              <div class="py-2.5">Sex</div>
+              <div class="py-2.5">Sáb</div>
+            </div>
+            <div id="cal-grid-dias" class="grid grid-cols-7">
+              <!-- Preenchido dinamicamente por calendario.js -->
+            </div>
+          </div>
+        </div>
+
+        <!-- Painel Lateral de Atividades do Dia -->
+        <aside class="w-full lg:w-96 bg-white border-t lg:border-t-0 lg:border-l border-[#e5e5ea] flex flex-col shrink-0 min-h-[260px] lg:min-h-0">
+          <div class="px-4 py-3 border-b border-[#e5e5ea] flex items-center justify-between bg-[#fbfbfd]">
+            <h3 id="cal-painel-dia-titulo" class="text-xs font-bold text-[#1d1d1f]">Atividades do Dia</h3>
+            <button onclick="abrirModalCalendarioGlobal()" class="text-[11px] font-semibold text-[#0071e3] hover:underline">+ Agendar</button>
+          </div>
+          <div id="cal-painel-dia-lista" class="flex-1 overflow-y-auto p-3.5 space-y-2.5">
+            <!-- Preenchido dinamicamente por calendario.js -->
+          </div>
+        </aside>
+      </div>
+    </main>
+
+    <!-- ======================================================================= -->
+    <!-- 3C. VIEW: ARQUIVOS DO SERVIDOR DELL (ON-DEMAND VIA VPN PPTP + SMB)      -->
+    <!-- [VITA-DEM-05]                                                           -->
+    <!-- ======================================================================= -->
+    <main id="arquivos-section" class="flex-1 flex flex-col overflow-hidden hidden bg-[#f5f5f7]">
+      <div class="py-3 px-4 sm:px-6 bg-white/95 backdrop-blur-xl border-b border-[#e5e5ea] flex flex-wrap items-center justify-between gap-3 shrink-0">
+        <div class="flex items-center gap-3 flex-wrap">
+          <div>
+            <h2 class="text-base sm:text-lg font-bold text-[#1d1d1f] tracking-tight leading-tight">Arquivos do Servidor Dell (VPN Soberana)</h2>
+            <p class="text-[11px] text-[#86868b]">Consulta e download sob demanda em <span class="font-mono">\\192.168.50.10</span> — zero duplicação LGPD</p>
+          </div>
+          <div class="bg-[#ebebed] p-1 rounded-2xl flex items-center gap-0.5">
+            <button id="dell-raiz-clientes" onclick="trocarRaizDell('clientes')" class="px-3.5 py-1.5 rounded-xl bg-white text-[#1d1d1f] font-semibold text-xs shadow-xs">Clientes</button>
+            <button id="dell-raiz-propostas" onclick="trocarRaizDell('propostas')" class="px-3.5 py-1.5 rounded-xl text-[#86868b] text-xs font-medium">Propostas</button>
+            <button id="dell-raiz-contratos" onclick="trocarRaizDell('contratos')" class="px-3.5 py-1.5 rounded-xl text-[#86868b] text-xs font-medium">Contratos</button>
+          </div>
+        </div>
+        <div class="flex items-center gap-2">
+          <input id="dell-busca-input" type="text" placeholder="Filtrar pasta ou arquivo..." oninput="filtrarArquivosDell(this.value)"
+            class="px-3 py-1.5 rounded-xl bg-[#f5f5f7] border border-[#d2d2d7] focus:bg-white focus:border-[#0071e3] text-xs w-56 focus:outline-none">
+          <span id="dell-total-badge" class="px-2.5 py-1 rounded-xl bg-blue-50 text-[#0071e3] text-[11px] font-semibold">0 itens</span>
+        </div>
+      </div>
+
+      <div class="px-4 sm:px-6 py-2.5 bg-[#fbfbfd] border-b border-[#e5e5ea] text-xs flex items-center gap-2 shrink-0 overflow-x-auto">
+        <i data-feather="folder" class="w-3.5 h-3.5 text-amber-600 shrink-0"></i>
+        <div id="dell-breadcrumb" class="truncate">\\192.168.50.10\clientes$</div>
+      </div>
+
+      <div class="flex-1 overflow-auto p-4 sm:p-6">
+        <div class="bg-white rounded-2xl border border-[#e5e5ea] shadow-2xs overflow-hidden">
+          <table class="w-full text-left text-xs">
+            <thead class="bg-[#fbfbfd] border-b border-[#e5e5ea] text-[10px] font-bold uppercase tracking-wider text-[#86868b]">
+              <tr>
+                <th class="px-4 py-2.5">Nome</th>
+                <th class="px-4 py-2.5 w-28">Tamanho</th>
+                <th class="px-4 py-2.5 w-32">Modificado</th>
+                <th class="px-4 py-2.5 w-24 text-right">Ação</th>
+              </tr>
+            </thead>
+            <tbody id="dell-lista-body"></tbody>
+          </table>
+        </div>
+      </div>
+    </main>
+
+    <!-- ======================================================================= -->
     <!-- 4. VIEW: ADMIN & MÉTRICAS (DASHBOARD COM FILTRO + GESTÃO DE USUÁRIOS) -->
     <!-- ======================================================================= -->
     <main id="admin-section" class="flex-1 flex flex-col overflow-hidden hidden bg-[#f5f5f7]">
@@ -941,7 +1106,7 @@
               </div>
               <div>
                 <label class="block text-[11px] font-semibold text-[#6e6e73] mb-1">WhatsApp Alerta</label>
-                <input id="out-wpp-alerta" type="text" value="5511946811873" class="w-full px-2.5 py-2 rounded-xl border border-[#d2d2d7] bg-[#fbfbfd] text-xs">
+                <input id="out-wpp-alerta" type="text" value="" placeholder="Ex: 5511999999999 (opcional)" class="w-full px-2.5 py-2 rounded-xl border border-[#d2d2d7] bg-[#fbfbfd] text-xs">
               </div>
             </div>
             <div class="pt-1 flex justify-end">
@@ -2063,6 +2228,18 @@
                 class="w-full px-3.5 py-2.5 bg-[#f5f5f7] focus:bg-white border border-[#e5e5ea] focus:border-[#0071e3] rounded-xl text-xs sm:text-sm text-[#1d1d1f] leading-relaxed resize-y min-h-[96px] focus:ring-4 focus:ring-blue-500/10 focus:outline-none transition-all"></textarea>
             </div>
 
+            <!-- Dependência PGR -> PCMSO [VITA-DEM-08] -->
+            <div>
+              <label class="block text-[11px] font-semibold text-[#86868b] uppercase tracking-wider mb-1.5">
+                🔒 Pré-requisito / Trava (Ex: PGR → PCMSO)
+              </label>
+              <select id="detalhe-depende-de"
+                class="w-full px-3.5 py-2.5 bg-[#f5f5f7] focus:bg-white border border-[#e5e5ea] focus:border-[#0071e3] rounded-xl text-xs font-medium text-[#1d1d1f] focus:ring-4 focus:ring-blue-500/10 focus:outline-none cursor-pointer transition-all">
+                <option value="">Sem dependência (livre para concluir)</option>
+              </select>
+              <p class="text-[10px] text-[#86868b] mt-1">Se vinculada a um PGR, esta demanda (ex: PCMSO) só poderá ser concluída após a conclusão do pré-requisito.</p>
+            </div>
+
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
               <div>
                 <label class="block text-[11px] font-semibold text-[#86868b] uppercase tracking-wider mb-1.5">
@@ -3170,7 +3347,102 @@
     </div>
   </div>
 
-  <script src="js/app.js?v=20261126_1735"></script>
+  <!-- Modal: Novo Compromisso / Trava de Agenda [VITA-DEM-06] -->
+  <div id="modal-calendario-global" class="fixed inset-0 z-50 flex items-center justify-center bg-black/35 backdrop-blur-xs p-4 hidden"
+    onclick="if(event.target === this) fecharModalCalendarioGlobal()">
+    <form id="form-calendario-global" onsubmit="salvarEventoCalendarioGlobal(event)"
+      class="bg-white rounded-3xl max-w-lg w-full border border-[#e5e5ea] shadow-2xl overflow-hidden flex flex-col max-h-[90vh]">
+      <div class="px-6 py-4 border-b border-[#e5e5ea] flex items-center justify-between bg-[#fbfbfd]">
+        <div class="flex items-center gap-2">
+          <i data-feather="calendar" class="w-4 h-4 text-[#0071e3]"></i>
+          <h3 class="text-sm font-bold text-[#1d1d1f]">Novo Compromisso ou Trava de Agenda</h3>
+        </div>
+        <button type="button" onclick="fecharModalCalendarioGlobal()" class="p-1.5 rounded-xl text-[#86868b] hover:text-[#1d1d1f] hover:bg-[#ebebed]">
+          <i data-feather="x" class="w-4 h-4"></i>
+        </button>
+      </div>
+
+      <div class="p-5 overflow-y-auto space-y-3.5 text-xs">
+        <div>
+          <label class="block text-[11px] font-semibold text-[#6e6e73] mb-1">Título da Atividade *</label>
+          <input id="cal-ev-titulo" type="text" required placeholder="Ex: Treinamento Equipe / Vistoria PGR / Bloqueio Médico"
+            class="w-full px-3.5 py-2 rounded-xl border border-[#d2d2d7] bg-[#fbfbfd] focus:bg-white focus:border-[#0071e3] focus:outline-none">
+        </div>
+
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="block text-[11px] font-semibold text-[#6e6e73] mb-1">Tipo</label>
+            <select id="cal-ev-tipo" class="w-full px-3 py-2 rounded-xl border border-[#d2d2d7] bg-[#fbfbfd]">
+              <option value="reuniao">Reunião</option>
+              <option value="vistoria">Vistoria / Campo SST</option>
+              <option value="treinamento">Treinamento</option>
+              <option value="trava">Trava / Bloqueio de Agenda</option>
+              <option value="outro">Outra Atividade</option>
+            </select>
+          </div>
+          <div>
+            <label class="block text-[11px] font-semibold text-[#6e6e73] mb-1">Profissional Responsável</label>
+            <select id="cal-ev-operador" class="w-full px-3 py-2 rounded-xl border border-[#d2d2d7] bg-[#fbfbfd]"></select>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-3 gap-3">
+          <div>
+            <label class="block text-[11px] font-semibold text-[#6e6e73] mb-1">Data *</label>
+            <input id="cal-ev-data" type="date" required class="w-full px-3 py-2 rounded-xl border border-[#d2d2d7] bg-[#fbfbfd]">
+          </div>
+          <div>
+            <label class="block text-[11px] font-semibold text-[#6e6e73] mb-1">Início</label>
+            <input id="cal-ev-hora-ini" type="time" class="w-full px-3 py-2 rounded-xl border border-[#d2d2d7] bg-[#fbfbfd]">
+          </div>
+          <div>
+            <label class="block text-[11px] font-semibold text-[#6e6e73] mb-1">Término</label>
+            <input id="cal-ev-hora-fim" type="time" class="w-full px-3 py-2 rounded-xl border border-[#d2d2d7] bg-[#fbfbfd]">
+          </div>
+        </div>
+
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="block text-[11px] font-semibold text-[#6e6e73] mb-1">Empresa (Opcional)</label>
+            <select id="cal-ev-empresa" class="w-full px-3 py-2 rounded-xl border border-[#d2d2d7] bg-[#fbfbfd]"></select>
+          </div>
+          <div>
+            <label class="block text-[11px] font-semibold text-[#6e6e73] mb-1">Prazo SLA (Opcional)</label>
+            <input id="cal-ev-sla" type="datetime-local" class="w-full px-3 py-2 rounded-xl border border-[#d2d2d7] bg-[#fbfbfd]">
+          </div>
+        </div>
+
+        <!-- Trava de Agenda -->
+        <label class="flex items-start gap-2.5 p-3 rounded-2xl bg-rose-50/70 border border-rose-200 cursor-pointer">
+          <input id="cal-ev-trava" type="checkbox" class="mt-0.5 rounded border-rose-300 text-rose-600 focus:ring-rose-500">
+          <div>
+            <div class="text-xs font-bold text-rose-800">🔒 Travar Agenda neste horário</div>
+            <div class="text-[11px] text-rose-700/80">Impede automaticamente que outros compromissos sejam agendados em conflito para este profissional.</div>
+          </div>
+        </label>
+
+        <!-- Compartilhamento entre Profissionais -->
+        <div>
+          <label class="block text-[11px] font-semibold text-[#6e6e73] mb-1.5">👥 Compartilhar com outros profissionais</label>
+          <div id="cal-ev-compartilhar-wrap" class="grid grid-cols-2 gap-1.5 max-h-28 overflow-y-auto p-1"></div>
+        </div>
+
+        <div>
+          <label class="block text-[11px] font-semibold text-[#6e6e73] mb-1">Observações</label>
+          <textarea id="cal-ev-obs" rows="2" placeholder="Detalhes, local ou pauta..." class="w-full px-3 py-2 rounded-xl border border-[#d2d2d7] bg-[#fbfbfd]"></textarea>
+        </div>
+      </div>
+
+      <div class="px-5 py-3.5 border-t border-[#e5e5ea] bg-[#fbfbfd] flex justify-end gap-2">
+        <button type="button" onclick="fecharModalCalendarioGlobal()" class="px-4 py-2 rounded-xl bg-[#ebebed] text-xs font-semibold text-[#1d1d1f]">Cancelar</button>
+        <button type="submit" class="px-5 py-2 rounded-xl bg-[#0071e3] hover:bg-[#0077ed] text-white text-xs font-semibold shadow-xs">Salvar Compromisso</button>
+      </div>
+    </form>
+  </div>
+
+  <script src="js/app.js?v=20261130_1255"></script>
+  <script src="js/calendario.js?v=20261130_1235"></script>
+  <script src="js/arquivos_dell.js?v=20261130_1255"></script>
   <script src="/vitacare/js/inspecoes.js?v=20261125_1410"></script>
   <script src="js/outlook_sla.js?v=20261126_1215"></script>
   <script src="js/webmail.js?v=20261126_1215"></script>

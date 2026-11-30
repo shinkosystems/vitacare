@@ -140,14 +140,14 @@ function iniciarApp() {
 function obterAbasPermitidas() {
   if (!usuario) return ['chat'];
   if (usuario.role === 'admin') {
-    return ['chat', 'email', 'kanban', 'clientes', 'inspecoes', 'waha', 'admin', 'agenda'];
+    return ['chat', 'email', 'kanban', 'calendario', 'clientes', 'arquivos', 'inspecoes', 'waha', 'admin', 'agenda'];
   }
   const setor = usuario.setor_padrao || 'comercial';
   if (setor === 'tecnico' || setor === 'agendamento') {
-    return ['chat', 'email', 'kanban', 'clientes', 'inspecoes', 'agenda'];
+    return ['chat', 'email', 'kanban', 'calendario', 'clientes', 'arquivos', 'inspecoes', 'agenda'];
   }
   // comercial
-  return ['chat', 'email', 'kanban', 'clientes'];
+  return ['chat', 'email', 'kanban', 'calendario', 'clientes', 'arquivos'];
 }
 
 function abaPermitida(aba) {
@@ -355,7 +355,9 @@ function trocarAbaPrincipal(aba) {
     chat: document.getElementById('nav-btn-chat'),
     email: document.getElementById('nav-btn-email'),
     kanban: document.getElementById('nav-btn-kanban'),
+    calendario: document.getElementById('nav-btn-calendario'),
     clientes: document.getElementById('nav-btn-clientes'),
+    arquivos: document.getElementById('nav-btn-arquivos'),
     inspecoes: document.getElementById('nav-btn-inspecoes'),
     admin: document.getElementById('nav-btn-admin'),
     agenda: document.getElementById('nav-btn-agenda')
@@ -364,7 +366,9 @@ function trocarAbaPrincipal(aba) {
   const secChat = document.getElementById('chat-section');
   const secEmail = document.getElementById('email-section');
   const secKanban = document.getElementById('kanban-section');
+  const secCalendario = document.getElementById('calendario-section');
   const secClientes = document.getElementById('clientes-section');
+  const secArquivos = document.getElementById('arquivos-section');
   const secInspecoes = document.getElementById('inspecoes-section');
   const secAdmin = document.getElementById('admin-section');
 
@@ -393,7 +397,9 @@ function trocarAbaPrincipal(aba) {
   secChat.classList.add('hidden');
   if (secEmail) secEmail.classList.add('hidden');
   secKanban.classList.add('hidden');
+  if (secCalendario) secCalendario.classList.add('hidden');
   if (secClientes) secClientes.classList.add('hidden');
+  if (secArquivos) secArquivos.classList.add('hidden');
   if (secInspecoes) secInspecoes.classList.add('hidden');
   if (secAdmin) secAdmin.classList.add('hidden');
 
@@ -406,9 +412,15 @@ function trocarAbaPrincipal(aba) {
   } else if (aba === 'kanban') {
     secKanban.classList.remove('hidden');
     carregarKanban();
+  } else if (aba === 'calendario') {
+    if (secCalendario) secCalendario.classList.remove('hidden');
+    if (window.carregarCalendarioIntegrado) window.carregarCalendarioIntegrado();
   } else if (aba === 'clientes') {
     if (secClientes) secClientes.classList.remove('hidden');
     carregarClientes();
+  } else if (aba === 'arquivos') {
+    if (secArquivos) secArquivos.classList.remove('hidden');
+    if (window.carregarArquivosDell) window.carregarArquivosDell();
   } else if (aba === 'inspecoes') {
     if (secInspecoes) secInspecoes.classList.remove('hidden');
     if (window.carregarInspecoesCampo) window.carregarInspecoesCampo();
@@ -1589,12 +1601,18 @@ function renderizarKanban(demandas) {
       card.className = 'p-3.5 bg-white border border-[#e5e5ea] rounded-xl shadow-xs hover:shadow-md hover:border-[#0071e3]/40 transition-all space-y-2 cursor-pointer group active:cursor-grabbing';
       
       const comentariosCount = d.total_comentarios ? parseInt(d.total_comentarios, 10) : 0;
+      const badgeDepHtml = d.bloqueado_por_dependencia
+        ? `<div class="px-2 py-1 rounded-lg bg-amber-50 border border-amber-200 text-amber-800 text-[10px] font-semibold flex items-center gap-1" title="Trava PGR → PCMSO ativa"><span>🔒</span><span class="truncate">Aguardando: ${escapeHTML(d.depende_de_titulo || 'PGR')}</span></div>`
+        : (d.depende_de_id
+          ? `<div class="px-2 py-1 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-700 text-[10px] font-semibold flex items-center gap-1"><span>✅</span><span class="truncate">Pré-requisito concluído</span></div>`
+          : '');
 
       card.innerHTML = `
         <div class="flex items-start justify-between gap-2">
           <h4 class="text-xs font-semibold text-[#1d1d1f] group-hover:text-[#0071e3] transition-colors leading-tight line-clamp-2">${escapeHTML(d.titulo)}</h4>
           <span class="text-[9px] uppercase font-bold px-2 py-0.5 rounded-full border ${badgePrio} shrink-0">${d.prioridade}</span>
         </div>
+        ${badgeDepHtml}
         ${d.descricao ? `<p class="text-[11px] text-[#86868b] line-clamp-2 leading-relaxed">${escapeHTML(d.descricao)}</p>` : ''}
         <div class="flex items-center justify-between text-[10px] text-[#86868b] pt-1.5 border-t border-[#f2f2f7]">
           <div class="flex items-center gap-2">
@@ -1647,6 +1665,11 @@ async function moverCardKanban(id, novaColuna) {
 
     if (res.ok) {
       carregarKanban();
+    } else {
+      const errData = await res.json().catch(() => ({}));
+      const msg = errData.error || 'Não foi possível mover esta demanda.';
+      if (typeof showToast === 'function') showToast(msg, 'error');
+      else alert(msg);
     }
   } catch (err) {
     console.error('Erro ao mover card:', err);
@@ -2193,6 +2216,33 @@ async function abrirDetalhesDemanda(id) {
       document.getElementById('detalhe-prazo').value = '';
     }
 
+    // Popula seletor de dependência PGR -> PCMSO [VITA-DEM-08]
+    const selDep = document.getElementById('detalhe-depende-de');
+    if (selDep) {
+      try {
+        const listRes = await fetch(`${API_BASE}/api/kanban?setor=todos`, {
+          headers: { 'Authorization': `Bearer ${token}` }
+        });
+        if (listRes.ok) {
+          const todasDem = await listRes.json();
+          const candidatas = todasDem.filter(x => x.id !== demanda.id);
+          // Prioriza demandas da mesma empresa ou com PGR no título
+          candidatas.sort((a, b) => {
+            const aMatch = (demanda.empresa_id && a.empresa_id === demanda.empresa_id ? 2 : 0) + (/pgr/i.test(a.titulo) ? 1 : 0);
+            const bMatch = (demanda.empresa_id && b.empresa_id === demanda.empresa_id ? 2 : 0) + (/pgr/i.test(b.titulo) ? 1 : 0);
+            return bMatch - aMatch;
+          });
+          selDep.innerHTML = '<option value="">Sem dependência (livre para concluir)</option>' +
+            candidatas.map(x => {
+              const st = x.status_coluna === 'concluido' ? '✅' : '⏳';
+              const emp = x.empresa_nome ? ` [${x.empresa_nome}]` : '';
+              return `<option value="${x.id}">${st} ${escapeHTML(x.titulo)}${escapeHTML(emp)}</option>`;
+            }).join('');
+          selDep.value = demanda.depende_de_id || '';
+        }
+      } catch (_) {}
+    }
+
     // RLS: Se operador não for admin, setor fica travado
     const selSetor = document.getElementById('detalhe-setor');
     if (usuario && usuario.role !== 'admin') {
@@ -2297,6 +2347,7 @@ async function salvarEdicaoDemanda(e) {
   const setor = document.getElementById('detalhe-setor').value;
   const responsavel_id = document.getElementById('detalhe-responsavel').value || null;
   const prazo_limite = document.getElementById('detalhe-prazo').value || null;
+  const depende_de_id = document.getElementById('detalhe-depende-de')?.value || null;
 
   try {
     const res = await fetch(`${API_BASE}/api/kanban/${demandaAbertaId}`, {
@@ -2312,7 +2363,8 @@ async function salvarEdicaoDemanda(e) {
         prioridade,
         setor,
         responsavel_id,
-        prazo_limite
+        prazo_limite,
+        depende_de_id
       })
     });
 

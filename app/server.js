@@ -321,7 +321,45 @@ app.put('/api/perfil', authMiddleware, async (req, res) => {
 
 // ------------------------------------------------------------------------------
 // 2. WEBHOOK INBOUND & OUTBOUND: RECEBIMENTO DO WAHA (Espelhamento Bidirecional)
+//    [VITA-DEM-07] Deduplicação Atômica (Memória + ON CONFLICT) contra Race Condition
 // ------------------------------------------------------------------------------
+const wahaRecentMsgIds = new Map();
+const wahaAutoReplyLocks = new Map();
+const WAHA_DEDUPE_TTL_MS = 5 * 60 * 1000;
+const WAHA_AUTOREPLY_COOLDOWN_MS = 30 * 1000;
+
+function registrarOuChecarWahaMsgId(msgId) {
+  if (!msgId) return false;
+  const now = Date.now();
+  if (wahaRecentMsgIds.size > 2000) {
+    for (const [k, ts] of wahaRecentMsgIds.entries()) {
+      if (now - ts > WAHA_DEDUPE_TTL_MS) wahaRecentMsgIds.delete(k);
+    }
+  }
+  const prev = wahaRecentMsgIds.get(msgId);
+  if (prev && now - prev < WAHA_DEDUPE_TTL_MS) {
+    return true; // já processado / em processamento
+  }
+  wahaRecentMsgIds.set(msgId, now);
+  return false;
+}
+
+function travarAutoRespostaConversa(conversaId) {
+  const key = String(conversaId);
+  const now = Date.now();
+  const prev = wahaAutoReplyLocks.get(key);
+  if (prev && now - prev < WAHA_AUTOREPLY_COOLDOWN_MS) {
+    return false; // já respondeu nos últimos 30s
+  }
+  wahaAutoReplyLocks.set(key, now);
+  if (wahaAutoReplyLocks.size > 500) {
+    for (const [k, ts] of wahaAutoReplyLocks.entries()) {
+      if (now - ts > WAHA_AUTOREPLY_COOLDOWN_MS) wahaAutoReplyLocks.delete(k);
+    }
+  }
+  return true;
+}
+
 app.post('/webhook/waha', async (req, res) => {
   const { event, session, payload } = req.body;
 
@@ -340,9 +378,14 @@ app.post('/webhook/waha', async (req, res) => {
 
       if (!chatId || chatId === 'status@broadcast') return;
 
-      const wahaMsgId = payload.id;
+      const wahaMsgId = payload.id || null;
 
-      // Evita duplicidade se a mensagem já foi salva previamente
+      // Trava síncrona em memória ANTES de qualquer await (elimina race condition message + message.any)
+      if (wahaMsgId && registrarOuChecarWahaMsgId(wahaMsgId)) {
+        return;
+      }
+
+      // Evita duplicidade se a mensagem já foi salva previamente no banco
       if (wahaMsgId) {
         const existing = await pool.query('SELECT id FROM mensagens WHERE waha_message_id = $1', [wahaMsgId]);
         if (existing.rows.length > 0) return;
@@ -421,11 +464,18 @@ app.post('/webhook/waha', async (req, res) => {
       const direcao = isFromMe ? 'outbound' : 'inbound';
       const mediaUrl = payload.media?.url || null;
 
-      await pool.query(
+      // Inserção atômica idempotente: se houver colisão de waha_message_id (índice parcial), aborta sem erro nem duplicação
+      const insertMsgResult = await pool.query(
         `INSERT INTO mensagens (conversa_id, direcao, tipo, conteudo, waha_message_id, midia_url, lida)
-         VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+         VALUES ($1, $2, $3, $4, $5, $6, $7)
+         ON CONFLICT (waha_message_id) WHERE waha_message_id IS NOT NULL DO NOTHING
+         RETURNING id`,
         [conversaId, direcao, tipoMsg, corpoMensagem, wahaMsgId, mediaUrl, isFromMe]
       );
+
+      if (insertMsgResult.rows.length === 0) {
+        return; // Evento duplicado já inserido por outra requisição concorrente
+      }
 
       console.log(`[WAHA ${direcao.toUpperCase()}]: Mensagem ${chatId} na sessão ${session}: "${corpoMensagem.substring(0, 40)}"`);
 
@@ -458,9 +508,9 @@ app.post('/webhook/waha', async (req, res) => {
             );
           }
 
-          if (respostaTriagem && AUTO_RESPOSTA_ATIVA) {
+          if (respostaTriagem && AUTO_RESPOSTA_ATIVA && travarAutoRespostaConversa(conversaId)) {
             try {
-              await fetch(`${WAHA_URL}/api/sendText`, {
+              const autoResp = await fetch(`${WAHA_URL}/api/sendText`, {
                 method: 'POST',
                 headers: {
                   'Content-Type': 'application/json',
@@ -472,10 +522,17 @@ app.post('/webhook/waha', async (req, res) => {
                   text: respostaTriagem,
                 }),
               });
+              let autoWahaId = null;
+              if (autoResp.ok) {
+                const autoData = await autoResp.json().catch(() => null);
+                autoWahaId = autoData?.id || null;
+                if (autoWahaId) registrarOuChecarWahaMsgId(autoWahaId);
+              }
               await pool.query(
-                `INSERT INTO mensagens (conversa_id, direcao, tipo, conteudo, lida)
-                 VALUES ($1, 'outbound', 'texto', $2, TRUE)`,
-                [conversaId, respostaTriagem]
+                `INSERT INTO mensagens (conversa_id, direcao, tipo, conteudo, waha_message_id, lida)
+                 VALUES ($1, 'outbound', 'texto', $2, $3, TRUE)
+                 ON CONFLICT (waha_message_id) WHERE waha_message_id IS NOT NULL DO NOTHING`,
+                [conversaId, respostaTriagem, autoWahaId]
               );
             } catch (autoErr) {
               console.warn('[Auto-Triagem Warning]:', autoErr.message);
@@ -829,7 +886,8 @@ app.post('/api/conversas/:id/mensagens', authMiddleware, async (req, res) => {
 
       if (response.ok) {
         const data = await response.json();
-        wahaId = data?.id;
+        wahaId = data?.id || null;
+        if (wahaId) registrarOuChecarWahaMsgId(wahaId);
       } else {
         console.warn('[WAHA Warning]: Resposta não-200 do WAHA ao enviar mensagem');
       }
@@ -838,10 +896,12 @@ app.post('/api/conversas/:id/mensagens', authMiddleware, async (req, res) => {
       // Continua para gravar localmente no banco para não perder a resposta do operador
     }
 
-    // 3. Grava no PostgreSQL
+    // 3. Grava no PostgreSQL (idempotente contra eco concorrente do webhook WAHA)
     const msgResult = await pool.query(
       `INSERT INTO mensagens (conversa_id, direcao, operador_id, tipo, conteudo, waha_message_id, lida)
        VALUES ($1, 'outbound', $2, 'texto', $3, $4, TRUE)
+       ON CONFLICT (waha_message_id) WHERE waha_message_id IS NOT NULL DO UPDATE
+         SET operador_id = COALESCE(mensagens.operador_id, EXCLUDED.operador_id)
        RETURNING *`,
       [id, req.user.id, texto.trim(), wahaId]
     );
@@ -1075,6 +1135,26 @@ app.patch('/api/conversas/:id', authMiddleware, async (req, res) => {
 // 4. ROTAS DO QUADRO KANBAN (Demandas & Tarefas)
 // ------------------------------------------------------------------------------
 
+// Helper [VITA-DEM-08]: Verifica se a demanda pré-requisito (ex: PGR -> PCMSO) já foi concluída
+async function verificarTravaDependenciaKanban(dependeDeId) {
+  if (!dependeDeId) return { bloqueado: false };
+  const depRes = await pool.query(
+    'SELECT id, titulo, status_coluna FROM demandas_kanban WHERE id = $1',
+    [dependeDeId]
+  );
+  if (depRes.rows.length === 0) return { bloqueado: false };
+  const dep = depRes.rows[0];
+  if (dep.status_coluna !== 'concluido') {
+    return {
+      bloqueado: true,
+      depende_de_id: dep.id,
+      depende_de_titulo: dep.titulo,
+      depende_de_status: dep.status_coluna
+    };
+  }
+  return { bloqueado: false, depende_de_titulo: dep.titulo, depende_de_status: dep.status_coluna };
+}
+
 // Listar demandas do Kanban
 app.get('/api/kanban', authMiddleware, async (req, res) => {
   const { setor } = req.query;
@@ -1083,10 +1163,14 @@ app.get('/api/kanban', authMiddleware, async (req, res) => {
     let query = `
       SELECT d.*, 
              e.razao_social as empresa_nome, e.cnpj as empresa_cnpj,
-             o.nome as responsavel_nome
+             o.nome as responsavel_nome,
+             dep.titulo as depende_de_titulo,
+             dep.status_coluna as depende_de_status,
+             (d.depende_de_id IS NOT NULL AND COALESCE(dep.status_coluna, 'triagem') <> 'concluido') as bloqueado_por_dependencia
       FROM demandas_kanban d
       LEFT JOIN empresas_clientes e ON d.empresa_id = e.id
       LEFT JOIN operadores o ON d.responsavel_id = o.id
+      LEFT JOIN demandas_kanban dep ON d.depende_de_id = dep.id
       WHERE 1=1
     `;
     const params = [];
@@ -1126,7 +1210,7 @@ app.get('/api/kanban', authMiddleware, async (req, res) => {
 
 // Criar nova demanda (avulsa ou via conversa do WhatsApp)
 app.post('/api/kanban', authMiddleware, async (req, res) => {
-  const { titulo, descricao, empresa_id, conversa_origem_id, setor, prioridade, prazo_limite, tipo_demanda } = req.body;
+  const { titulo, descricao, empresa_id, conversa_origem_id, setor, prioridade, prazo_limite, tipo_demanda, depende_de_id } = req.body;
 
   if (!titulo) {
     return res.status(400).json({ error: 'Título é obrigatório' });
@@ -1138,8 +1222,8 @@ app.post('/api/kanban', authMiddleware, async (req, res) => {
   try {
     const result = await pool.query(
       `INSERT INTO demandas_kanban 
-       (titulo, descricao, empresa_id, conversa_origem_id, setor, prioridade, prazo_limite, tipo_demanda, responsavel_id, status_coluna)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'triagem')
+       (titulo, descricao, empresa_id, conversa_origem_id, setor, prioridade, prazo_limite, tipo_demanda, responsavel_id, status_coluna, depende_de_id)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'triagem', $10)
        RETURNING *`,
       [
         titulo.trim(),
@@ -1151,6 +1235,7 @@ app.post('/api/kanban', authMiddleware, async (req, res) => {
         prazo_limite || null,
         tipo_demanda || 'atendimento_geral',
         req.user.id,
+        depende_de_id || null,
       ]
     );
 
@@ -1170,11 +1255,15 @@ app.get('/api/kanban/:id', authMiddleware, async (req, res) => {
       `SELECT d.*, 
               e.razao_social as empresa_nome, e.cnpj as empresa_cnpj,
               o.nome as responsavel_nome, o.avatar_url as responsavel_avatar,
-              c_orig.numero_destino as conversa_numero, c_orig.nome_contato as conversa_cliente
+              c_orig.numero_destino as conversa_numero, c_orig.nome_contato as conversa_cliente,
+              dep.titulo as depende_de_titulo,
+              dep.status_coluna as depende_de_status,
+              (d.depende_de_id IS NOT NULL AND COALESCE(dep.status_coluna, 'triagem') <> 'concluido') as bloqueado_por_dependencia
        FROM demandas_kanban d
        LEFT JOIN empresas_clientes e ON d.empresa_id = e.id
        LEFT JOIN operadores o ON d.responsavel_id = o.id
        LEFT JOIN conversas_whatsapp c_orig ON d.conversa_origem_id = c_orig.id
+       LEFT JOIN demandas_kanban dep ON d.depende_de_id = dep.id
        WHERE d.id = $1`,
       [id]
     );
@@ -1212,10 +1301,10 @@ app.get('/api/kanban/:id', authMiddleware, async (req, res) => {
   }
 });
 
-// Edição completa da Demanda Kanban (título, descrição, prioridade, setor, responsável, prazo, coluna)
+// Edição completa da Demanda Kanban (título, descrição, prioridade, setor, responsável, prazo, coluna, dependência PGR->PCMSO)
 app.put('/api/kanban/:id', authMiddleware, async (req, res) => {
   const { id } = req.params;
-  const { titulo, descricao, setor, prioridade, status_coluna, responsavel_id, prazo_limite, tipo_demanda } = req.body;
+  const { titulo, descricao, setor, prioridade, status_coluna, responsavel_id, prazo_limite, tipo_demanda, depende_de_id } = req.body;
 
   try {
     const cardCheck = await pool.query('SELECT * FROM demandas_kanban WHERE id = $1', [id]);
@@ -1227,6 +1316,22 @@ app.put('/api/kanban/:id', authMiddleware, async (req, res) => {
     // Isolamento Estrito de Setor (RLS)
     if (req.user.role !== 'admin' && atual.setor !== req.user.setor_padrao) {
       return res.status(403).json({ error: 'Acesso negado: você só pode alterar demandas do seu setor' });
+    }
+
+    const depIdEfetivo = depende_de_id !== undefined ? (depende_de_id || null) : atual.depende_de_id;
+    if (depIdEfetivo && depIdEfetivo === id) {
+      return res.status(400).json({ error: 'Uma demanda não pode depender de si mesma.' });
+    }
+
+    // Trava PGR -> PCMSO [VITA-DEM-08]: bloqueia conclusão enquanto pré-requisito não estiver concluído
+    if (status_coluna === 'concluido' && depIdEfetivo) {
+      const trava = await verificarTravaDependenciaKanban(depIdEfetivo);
+      if (trava.bloqueado) {
+        return res.status(409).json({
+          error: `Trava PGR → PCMSO ativa: conclua primeiro a demanda pré-requisito "${trava.depende_de_titulo}" antes de finalizar esta demanda.`,
+          trava
+        });
+      }
     }
 
     const fields = [];
@@ -1267,6 +1372,11 @@ app.put('/api/kanban/:id', authMiddleware, async (req, res) => {
     if (prazo_limite !== undefined) {
       values.push(prazo_limite ? new Date(prazo_limite) : null);
       fields.push(`prazo_limite = $${values.length}`);
+    }
+
+    if (depende_de_id !== undefined) {
+      values.push(depende_de_id || null);
+      fields.push(`depende_de_id = $${values.length}`);
     }
 
     if (status_coluna) {
@@ -1341,12 +1451,22 @@ app.patch('/api/kanban/:id', authMiddleware, async (req, res) => {
   const { status_coluna, prioridade, responsavel_id } = req.body;
 
   try {
+    const cardCheck = await pool.query('SELECT setor, depende_de_id FROM demandas_kanban WHERE id = $1', [id]);
+    if (cardCheck.rows.length === 0) return res.status(404).json({ error: 'Demanda não encontrada' });
+
     // Isolamento de Setor: Operador só altera cards do seu setor
-    if (req.user.role !== 'admin') {
-      const cardCheck = await pool.query('SELECT setor FROM demandas_kanban WHERE id = $1', [id]);
-      if (cardCheck.rows.length === 0) return res.status(404).json({ error: 'Demanda não encontrada' });
-      if (cardCheck.rows[0].setor !== req.user.setor_padrao) {
-        return res.status(403).json({ error: 'Acesso negado: você só pode atualizar demandas do seu setor' });
+    if (req.user.role !== 'admin' && cardCheck.rows[0].setor !== req.user.setor_padrao) {
+      return res.status(403).json({ error: 'Acesso negado: você só pode atualizar demandas do seu setor' });
+    }
+
+    // Trava PGR -> PCMSO [VITA-DEM-08]: bloqueia concluir no Drag&Drop enquanto pré-requisito estiver aberto
+    if (status_coluna === 'concluido' && cardCheck.rows[0].depende_de_id) {
+      const trava = await verificarTravaDependenciaKanban(cardCheck.rows[0].depende_de_id);
+      if (trava.bloqueado) {
+        return res.status(409).json({
+          error: `Trava PGR → PCMSO ativa: conclua primeiro a demanda pré-requisito "${trava.depende_de_titulo}" antes de finalizar esta demanda.`,
+          trava
+        });
       }
     }
     const fields = [];
@@ -4390,7 +4510,7 @@ async function garantirSchemaEmailCorporativo() {
         horario_inicio VARCHAR(10) NOT NULL DEFAULT '08:00',
         horario_fim VARCHAR(10) NOT NULL DEFAULT '18:00',
         dias_uteis VARCHAR(20) NOT NULL DEFAULT '1,2,3,4,5',
-        whatsapp_alerta VARCHAR(30) NOT NULL DEFAULT '5511946811873',
+        whatsapp_alerta VARCHAR(30) DEFAULT NULL,
         ativo BOOLEAN NOT NULL DEFAULT false,
         ultimo_teste_em TIMESTAMPTZ,
         ultimo_teste_ok BOOLEAN,
@@ -4545,7 +4665,7 @@ app.get('/api/outlook/config', authMiddleware, adminMiddleware, async (req, res)
         horario_inicio: cfg.horario_inicio || '08:00',
         horario_fim: cfg.horario_fim || '18:00',
         dias_uteis: cfg.dias_uteis || '1,2,3,4,5',
-        whatsapp_alerta: cfg.whatsapp_alerta || '5511946811873',
+        whatsapp_alerta: cfg.whatsapp_alerta || '',
         ativo: Boolean(cfg.ativo),
         ultimo_teste_em: cfg.ultimo_teste_em || null,
         ultimo_teste_ok: cfg.ultimo_teste_ok,
@@ -4592,7 +4712,7 @@ app.put('/api/outlook/config', authMiddleware, adminMiddleware, async (req, res)
         horario_inicio = COALESCE(NULLIF($11,''), horario_inicio),
         horario_fim = COALESCE(NULLIF($12,''), horario_fim),
         dias_uteis = COALESCE(NULLIF($13,''), dias_uteis),
-        whatsapp_alerta = COALESCE(NULLIF($14,''), whatsapp_alerta),
+        whatsapp_alerta = $14,
         ativo = COALESCE($15, ativo),
         updated_at = NOW()
       WHERE id = 1
@@ -4612,7 +4732,7 @@ app.put('/api/outlook/config', authMiddleware, adminMiddleware, async (req, res)
       horario_inicio || '',
       horario_fim || '',
       dias_uteis || '',
-      whatsapp_alerta ? String(whatsapp_alerta).replace(/\D/g, '') : '',
+      whatsapp_alerta !== undefined ? (String(whatsapp_alerta).trim() ? String(whatsapp_alerta).replace(/\D/g, '') : null) : (cur.whatsapp_alerta || null),
       typeof ativo === 'boolean' ? ativo : null
     ]);
     res.json({ ok: true, config: rows[0] });
@@ -4902,7 +5022,7 @@ app.get('/api/outlook/dashboard', authMiddleware, async (req, res) => {
         ultimo_teste_msg: cfg.ultimo_teste_msg || null,
         ultima_varredura_em: cfg.ultima_varredura_em || null,
         horario_comercial: `${cfg.horario_inicio || '08:00'} às ${cfg.horario_fim || '18:00'}`,
-        whatsapp_alerta: cfg.whatsapp_alerta || '5511946811873'
+        whatsapp_alerta: cfg.whatsapp_alerta || ''
       },
       kpis: k,
       caixas,
@@ -5119,12 +5239,559 @@ app.post('/api/webmail/caixas/:caixaId/criar-demanda', authMiddleware, async (re
   }
 });
 
+// ------------------------------------------------------------------------------
+// CALENDÁRIO INTEGRADO POR USUÁRIO (MATRIZ + INDIVIDUAL + SLA + TRAVA + COMPARTILHAMENTO)
+// [VITA-DEM-06]
+// ------------------------------------------------------------------------------
+function calcularSlaStatus(dataRefIso, statusItem) {
+  if (statusItem === 'concluido' || statusItem === 'realizado') return 'concluido';
+  if (!dataRefIso) return 'em_dia';
+  const hoje = new Date();
+  const hojeStr = hoje.toISOString().slice(0, 10);
+  const refStr = String(dataRefIso).slice(0, 10);
+  if (refStr < hojeStr) return 'atrasado';
+  if (refStr === hojeStr) return 'hoje';
+  return 'em_dia';
+}
+
+function horarioParaMinutos(hhmm, fallbackMin) {
+  if (!hhmm || typeof hhmm !== 'string' || !hhmm.includes(':')) return fallbackMin;
+  const [h, m] = hhmm.split(':').map(Number);
+  if (Number.isNaN(h) || Number.isNaN(m)) return fallbackMin;
+  return h * 60 + m;
+}
+
+async function verificarConflitoTravaAgenda({ operadorId, dataEvento, horaInicio, horaFim, ignorarId = null }) {
+  if (!operadorId || !dataEvento) return null;
+  const params = [operadorId, dataEvento];
+  let sql = `
+    SELECT id, titulo, hora_evento, hora_fim, trava_agenda
+    FROM eventos_calendario
+    WHERE operador_id = $1
+      AND data_evento = $2
+      AND status <> 'cancelado'
+      AND trava_agenda = TRUE
+  `;
+  if (ignorarId) {
+    params.push(ignorarId);
+    sql += ` AND id <> $3`;
+  }
+  const { rows } = await pool.query(sql, params);
+  if (rows.length === 0) return null;
+
+  const novoIni = horarioParaMinutos(horaInicio, 0);
+  const novoFim = horarioParaMinutos(horaFim, novoIni + 60);
+
+  for (const ev of rows) {
+    // Trava de dia inteiro (sem hora_evento definida) bloqueia qualquer agendamento no dia
+    if (!ev.hora_evento) return ev;
+    const evIni = horarioParaMinutos(ev.hora_evento, 0);
+    const evFim = horarioParaMinutos(ev.hora_fim, evIni + 60);
+    if (novoIni < evFim && evIni < novoFim) {
+      return ev;
+    }
+  }
+  return null;
+}
+
+app.get('/api/calendario', authMiddleware, async (req, res) => {
+  try {
+    const now = new Date();
+    const mesParam = /^\d{4}-\d{2}$/.test(req.query.mes || '')
+      ? req.query.mes
+      : `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+
+    const [anoNum, mesNum] = mesParam.split('-').map(Number);
+    const inicioMes = `${mesParam}-01`;
+    const ultimoDia = new Date(anoNum, mesNum, 0).getDate();
+    const fimMes = `${mesParam}-${String(ultimoDia).padStart(2, '0')}`;
+
+    const escopo = req.query.escopo === 'meu' ? 'meu' : 'matriz';
+    const filtroOperadorId = req.query.operador_id || '';
+    const filtroEmpresaId = req.query.empresa_id || '';
+    const filtroTipo = req.query.tipo || 'todos';
+    const filtroSla = req.query.sla || 'todos';
+
+    const [evRes, kanbanRes, asoRes, vencRes, opsRes] = await Promise.all([
+      pool.query(`
+        SELECT e.*,
+               ec.nome_fantasia AS empresa_nome,
+               op.nome AS operador_nome
+        FROM eventos_calendario e
+        LEFT JOIN empresas_clientes ec ON ec.id = e.empresa_id
+        LEFT JOIN operadores op ON op.id = e.operador_id
+        WHERE e.data_evento BETWEEN $1 AND $2
+          AND e.status <> 'cancelado'
+        ORDER BY e.data_evento ASC, e.hora_evento ASC NULLS LAST
+      `, [inicioMes, fimMes]),
+      pool.query(`
+        SELECT d.id, d.titulo, d.descricao, d.setor, d.status, d.prioridade, d.tipo_demanda,
+               d.empresa_id, d.responsavel_id, d.sla_limite, d.prazo_limite, d.created_at,
+               ec.nome_fantasia AS empresa_nome,
+               op.nome AS operador_nome
+        FROM demandas_kanban d
+        LEFT JOIN empresas_clientes ec ON ec.id = d.empresa_id
+        LEFT JOIN operadores op ON op.id = d.responsavel_id
+        WHERE d.status <> 'cancelado'
+          AND COALESCE(d.sla_limite, d.prazo_limite, d.created_at)::date BETWEEN $1 AND $2
+        ORDER BY COALESCE(d.sla_limite, d.prazo_limite, d.created_at) ASC
+      `, [inicioMes, fimMes]),
+      pool.query(`
+        SELECT a.id, a.colaborador_nome, a.tipo_exame, a.data_exame, a.horario_slot, a.status,
+               a.empresa_id, ec.nome_fantasia AS empresa_nome
+        FROM agendamentos_aso a
+        LEFT JOIN empresas_clientes ec ON ec.id = a.empresa_id
+        WHERE a.data_exame BETWEEN $1 AND $2
+          AND a.status <> 'cancelado'
+        ORDER BY a.data_exame ASC, a.horario_slot ASC
+      `, [inicioMes, fimMes]).catch(() => ({ rows: [] })),
+      pool.query(`
+        SELECT v.id, v.empresa_id, v.tipo_documento, v.data_vencimento, v.status_alerta, v.observacoes,
+               COALESCE(ec.nome_fantasia, ec.razao_social) AS empresa_nome
+        FROM vencimentos_documentos v
+        JOIN empresas_clientes ec ON ec.id = v.empresa_id
+        WHERE v.data_vencimento BETWEEN $1 AND $2
+          AND COALESCE(v.status_alerta, 'normal') <> 'renovado'
+        ORDER BY v.data_vencimento ASC
+      `, [inicioMes, fimMes]),
+      pool.query(`
+        SELECT id, nome, email, role, setor_padrao
+        FROM operadores
+        WHERE ativo = TRUE
+        ORDER BY nome ASC
+      `)
+    ]);
+
+    const opsMap = new Map(opsRes.rows.map(o => [o.id, o.nome]));
+    let atividades = [];
+
+    for (const e of evRes.rows) {
+      const dataIso = e.data_evento instanceof Date ? e.data_evento.toISOString().slice(0, 10) : String(e.data_evento).slice(0, 10);
+      const slaRef = e.sla_limite ? new Date(e.sla_limite).toISOString().slice(0, 10) : dataIso;
+      const compartilhados = Array.isArray(e.compartilhado_com) ? e.compartilhado_com : [];
+      atividades.push({
+        id: e.id,
+        origem: 'evento',
+        titulo: e.titulo,
+        tipo: e.trava_agenda ? 'trava' : (e.tipo || 'reuniao'),
+        data: dataIso,
+        hora_inicio: e.hora_evento || '',
+        hora_fim: e.hora_fim || '',
+        status: e.status || 'previsto',
+        operador_id: e.operador_id || e.criado_por || null,
+        operador_nome: e.operador_nome || e.responsavel || 'Equipe',
+        compartilhado_com: compartilhados,
+        compartilhado_nomes: compartilhados.map(uid => opsMap.get(uid)).filter(Boolean),
+        empresa_id: e.empresa_id || null,
+        empresa_nome: e.empresa_nome || null,
+        trava_agenda: Boolean(e.trava_agenda),
+        sla_limite: e.sla_limite || null,
+        sla_status: calcularSlaStatus(slaRef, e.status),
+        observacoes: e.observacoes || ''
+      });
+    }
+
+    for (const d of kanbanRes.rows) {
+      const dtBase = d.sla_limite || d.prazo_limite || d.created_at;
+      const dataIso = dtBase instanceof Date ? dtBase.toISOString().slice(0, 10) : String(dtBase).slice(0, 10);
+      atividades.push({
+        id: d.id,
+        origem: 'kanban',
+        titulo: d.titulo,
+        tipo: 'kanban',
+        data: dataIso,
+        hora_inicio: d.sla_limite ? new Date(d.sla_limite).toISOString().slice(11, 16) : '',
+        hora_fim: '',
+        status: d.status,
+        prioridade: d.prioridade,
+        setor: d.setor,
+        operador_id: d.responsavel_id || null,
+        operador_nome: d.operador_nome || `Fila ${d.setor || 'geral'}`,
+        compartilhado_com: [],
+        compartilhado_nomes: [],
+        empresa_id: d.empresa_id || null,
+        empresa_nome: d.empresa_nome || null,
+        trava_agenda: false,
+        sla_limite: d.sla_limite || d.prazo_limite || null,
+        sla_status: calcularSlaStatus(dataIso, d.status),
+        observacoes: d.descricao || ''
+      });
+    }
+
+    for (const a of asoRes.rows) {
+      const dataIso = a.data_exame instanceof Date ? a.data_exame.toISOString().slice(0, 10) : String(a.data_exame).slice(0, 10);
+      atividades.push({
+        id: a.id,
+        origem: 'aso',
+        titulo: `ASO ${(a.tipo_exame || 'Clínico').toUpperCase()} — ${a.colaborador_nome || 'Colaborador'}`,
+        tipo: 'aso',
+        data: dataIso,
+        hora_inicio: a.horario_slot || '',
+        hora_fim: '',
+        status: a.status || 'agendado',
+        operador_id: null,
+        operador_nome: 'Recepção ASO',
+        compartilhado_com: [],
+        compartilhado_nomes: [],
+        empresa_id: a.empresa_id || null,
+        empresa_nome: a.empresa_nome || null,
+        trava_agenda: false,
+        sla_limite: null,
+        sla_status: calcularSlaStatus(dataIso, a.status === 'concluido' ? 'concluido' : 'previsto'),
+        observacoes: ''
+      });
+    }
+
+    for (const v of vencRes.rows) {
+      if (!v.data_vencimento) continue;
+      const dtVenc = v.data_vencimento instanceof Date ? v.data_vencimento.toISOString().slice(0, 10) : String(v.data_vencimento).slice(0, 10);
+      const tipoDoc = v.tipo_documento || 'Laudo';
+      atividades.push({
+        id: `venc-${v.id}`,
+        origem: 'vencimento',
+        titulo: `Vencimento ${tipoDoc} — ${v.empresa_nome}`,
+        tipo: 'vencimento',
+        data: dtVenc,
+        hora_inicio: '',
+        hora_fim: '',
+        status: 'previsto',
+        operador_id: null,
+        operador_nome: tipoDoc === 'PCMSO' ? 'Medicina do Trabalho' : 'Técnico SST',
+        compartilhado_com: [],
+        compartilhado_nomes: [],
+        empresa_id: v.empresa_id,
+        empresa_nome: v.empresa_nome,
+        trava_agenda: false,
+        sla_limite: dtVenc,
+        sla_status: calcularSlaStatus(dtVenc, 'previsto'),
+        observacoes: v.observacoes || `Renovação preventiva de ${tipoDoc} (${v.status_alerta || 'normal'}).`
+      });
+    }
+
+    // Aplicação de filtros
+    if (escopo === 'meu') {
+      const uid = req.user.id;
+      atividades = atividades.filter(a =>
+        a.operador_id === uid ||
+        (Array.isArray(a.compartilhado_com) && a.compartilhado_com.includes(uid))
+      );
+    } else if (filtroOperadorId) {
+      atividades = atividades.filter(a =>
+        a.operador_id === filtroOperadorId ||
+        (Array.isArray(a.compartilhado_com) && a.compartilhado_com.includes(filtroOperadorId))
+      );
+    }
+
+    if (filtroEmpresaId) {
+      atividades = atividades.filter(a => a.empresa_id === filtroEmpresaId);
+    }
+    if (filtroTipo && filtroTipo !== 'todos') {
+      atividades = atividades.filter(a => a.tipo === filtroTipo);
+    }
+    if (filtroSla && filtroSla !== 'todos') {
+      atividades = atividades.filter(a => a.sla_status === filtroSla);
+    }
+
+    atividades.sort((a, b) => (a.data + (a.hora_inicio || '99:99')).localeCompare(b.data + (b.hora_inicio || '99:99')));
+
+    const kpis = {
+      total: atividades.length,
+      atrasados: atividades.filter(a => a.sla_status === 'atrasado').length,
+      hoje: atividades.filter(a => a.sla_status === 'hoje').length,
+      em_dia: atividades.filter(a => a.sla_status === 'em_dia').length,
+      concluidos: atividades.filter(a => a.sla_status === 'concluido').length,
+      travas: atividades.filter(a => a.trava_agenda).length
+    };
+
+    res.json({ mes: mesParam, escopo, kpis, atividades, operadores: opsRes.rows });
+  } catch (err) {
+    console.error('[Calendário Integrado Error]:', err);
+    res.status(500).json({ error: 'Erro ao carregar calendário integrado' });
+  }
+});
+
+app.post('/api/calendario/eventos', authMiddleware, async (req, res) => {
+  try {
+    const {
+      titulo, tipo, data_evento, hora_evento, hora_fim,
+      operador_id, empresa_id, sla_limite, trava_agenda,
+      compartilhado_com, observacoes
+    } = req.body || {};
+
+    if (!titulo || !titulo.trim() || !data_evento) {
+      return res.status(400).json({ error: 'Título e data do compromisso são obrigatórios.' });
+    }
+
+    const targetOperadorId = operador_id || req.user.id;
+    const conflito = await verificarConflitoTravaAgenda({
+      operadorId: targetOperadorId,
+      dataEvento: data_evento,
+      horaInicio: hora_evento,
+      horaFim: hora_fim
+    });
+    if (conflito) {
+      return res.status(409).json({
+        error: `Trava de agenda ativa: o profissional já possui bloqueio "${conflito.titulo}" (${conflito.hora_evento || 'dia inteiro'}${conflito.hora_fim ? ' às ' + conflito.hora_fim : ''}) nesta data.`,
+        conflito
+      });
+    }
+
+    const opRes = await pool.query('SELECT nome FROM operadores WHERE id = $1', [targetOperadorId]);
+    const respNome = opRes.rows[0]?.nome || req.user.nome;
+    const sharedArray = Array.isArray(compartilhado_com)
+      ? compartilhado_com.filter(u => typeof u === 'string' && u.length > 10 && u !== targetOperadorId)
+      : [];
+
+    const { rows } = await pool.query(`
+      INSERT INTO eventos_calendario (
+        empresa_id, titulo, tipo, data_evento, hora_evento, hora_fim,
+        status, responsavel, operador_id, sla_limite, trava_agenda,
+        compartilhado_com, observacoes, criado_por
+      )
+      VALUES ($1, $2, $3, $4, $5, $6, 'previsto', $7, $8, $9, $10, $11::uuid[], $12, $13)
+      RETURNING *
+    `, [
+      empresa_id || null,
+      titulo.trim(),
+      tipo || (trava_agenda ? 'trava' : 'reuniao'),
+      data_evento,
+      hora_evento || null,
+      hora_fim || null,
+      respNome,
+      targetOperadorId,
+      sla_limite || null,
+      Boolean(trava_agenda),
+      sharedArray,
+      observacoes || null,
+      req.user.id
+    ]);
+
+    res.status(201).json(rows[0]);
+  } catch (err) {
+    console.error('[Criar Evento Calendário Error]:', err);
+    res.status(500).json({ error: 'Erro ao criar compromisso no calendário' });
+  }
+});
+
+app.put('/api/calendario/eventos/:id', authMiddleware, async (req, res) => {
+  try {
+    const { id } = req.params;
+    const {
+      titulo, tipo, data_evento, hora_evento, hora_fim, status,
+      operador_id, empresa_id, sla_limite, trava_agenda,
+      compartilhado_com, observacoes
+    } = req.body || {};
+
+    const curRes = await pool.query('SELECT * FROM eventos_calendario WHERE id = $1', [id]);
+    if (curRes.rows.length === 0) {
+      return res.status(404).json({ error: 'Evento não encontrado.' });
+    }
+    const cur = curRes.rows[0];
+    const nextOpId = operador_id !== undefined ? (operador_id || null) : cur.operador_id;
+    const nextData = data_evento || (cur.data_evento instanceof Date ? cur.data_evento.toISOString().slice(0, 10) : cur.data_evento);
+    const nextHoraIni = hora_evento !== undefined ? hora_evento : cur.hora_evento;
+    const nextHoraFim = hora_fim !== undefined ? hora_fim : cur.hora_fim;
+    const nextStatus = status || cur.status;
+
+    if (nextStatus !== 'cancelado' && nextOpId) {
+      const conflito = await verificarConflitoTravaAgenda({
+        operadorId: nextOpId,
+        dataEvento: nextData,
+        horaInicio: nextHoraIni,
+        horaFim: nextHoraFim,
+        ignorarId: id
+      });
+      if (conflito) {
+        return res.status(409).json({
+          error: `Trava de agenda ativa: conflito com "${conflito.titulo}" (${conflito.hora_evento || 'dia inteiro'}).`,
+          conflito
+        });
+      }
+    }
+
+    const sharedArray = Array.isArray(compartilhado_com)
+      ? compartilhado_com.filter(u => typeof u === 'string' && u.length > 10 && u !== nextOpId)
+      : cur.compartilhado_com || [];
+
+    const { rows } = await pool.query(`
+      UPDATE eventos_calendario
+      SET titulo = COALESCE($1, titulo),
+          tipo = COALESCE($2, tipo),
+          data_evento = $3,
+          hora_evento = $4,
+          hora_fim = $5,
+          status = $6,
+          operador_id = $7,
+          empresa_id = $8,
+          sla_limite = $9,
+          trava_agenda = $10,
+          compartilhado_com = $11::uuid[],
+          observacoes = $12,
+          updated_at = CURRENT_TIMESTAMP
+      WHERE id = $13
+      RETURNING *
+    `, [
+      titulo ? titulo.trim() : cur.titulo,
+      tipo || cur.tipo,
+      nextData,
+      nextHoraIni || null,
+      nextHoraFim || null,
+      nextStatus,
+      nextOpId,
+      empresa_id !== undefined ? (empresa_id || null) : cur.empresa_id,
+      sla_limite !== undefined ? (sla_limite || null) : cur.sla_limite,
+      trava_agenda !== undefined ? Boolean(trava_agenda) : cur.trava_agenda,
+      sharedArray,
+      observacoes !== undefined ? observacoes : cur.observacoes,
+      id
+    ]);
+
+    res.json(rows[0]);
+  } catch (err) {
+    console.error('[Atualizar Evento Calendário Error]:', err);
+    res.status(500).json({ error: 'Erro ao atualizar compromisso' });
+  }
+});
+
+app.delete('/api/calendario/eventos/:id', authMiddleware, async (req, res) => {
+  try {
+    const { rowCount } = await pool.query('DELETE FROM eventos_calendario WHERE id = $1', [req.params.id]);
+    if (rowCount === 0) return res.status(404).json({ error: 'Evento não encontrado.' });
+    res.json({ ok: true });
+  } catch (err) {
+    console.error('[Excluir Evento Calendário Error]:', err);
+    res.status(500).json({ error: 'Erro ao excluir compromisso' });
+  }
+});
+
+// ------------------------------------------------------------------------------
+// EXPLORADOR ON-DEMAND DO SERVIDOR DELL (VPN PPTP + SMB — ZERO DUPLICAÇÃO LGPD)
+// [VITA-DEM-05]
+// ------------------------------------------------------------------------------
+const fs = require('fs');
+const DELL_MOUNT_ROOT = process.env.DELL_MOUNT_ROOT || '/mnt/dell';
+const DELL_RAIZES_PERMITIDAS = ['clientes', 'propostas', 'contratos'];
+
+function resolverCaminhoDellSeguro(raiz, subpath = '') {
+  if (!DELL_RAIZES_PERMITIDAS.includes(raiz)) return null;
+  const baseDir = path.resolve(DELL_MOUNT_ROOT, raiz);
+  const cleanSub = String(subpath || '').replace(/^\/+/, '');
+  const fullPath = path.resolve(baseDir, cleanSub);
+  if (fullPath !== baseDir && !fullPath.startsWith(baseDir + path.sep)) {
+    return null; // Bloqueia path traversal
+  }
+  return { baseDir, fullPath, cleanSub };
+}
+
+app.get('/api/arquivos/dell', authMiddleware, async (req, res) => {
+  try {
+    const raiz = String(req.query.raiz || 'clientes').toLowerCase();
+    const subpath = String(req.query.subpath || '');
+    const busca = String(req.query.busca || '').trim().toLowerCase();
+
+    const resolved = resolverCaminhoDellSeguro(raiz, subpath);
+    if (!resolved) {
+      return res.status(400).json({ error: 'Caminho inválido ou não permitido.' });
+    }
+
+    if (!fs.existsSync(resolved.fullPath)) {
+      return res.status(503).json({
+        error: 'Pasta do Servidor Dell indisponível no momento. Verifique a conexão VPN.',
+        conectado: false
+      });
+    }
+
+    const entries = await fs.promises.readdir(resolved.fullPath, { withFileTypes: true });
+    let itens = [];
+
+    for (const ent of entries) {
+      if (ent.name.startsWith('.') || ent.name === 'Thumbs.db' || ent.name === 'desktop.ini') continue;
+      if (busca && !ent.name.toLowerCase().includes(busca)) continue;
+
+      const itemFull = path.join(resolved.fullPath, ent.name);
+      const relPath = resolved.cleanSub ? `${resolved.cleanSub}/${ent.name}` : ent.name;
+      let tamanho = 0;
+      let modificado_em = null;
+      try {
+        const st = await fs.promises.stat(itemFull);
+        tamanho = st.size;
+        modificado_em = st.mtime.toISOString();
+      } catch (_) {}
+
+      itens.push({
+        nome: ent.name,
+        tipo: ent.isDirectory() ? 'pasta' : 'arquivo',
+        subpath: relPath,
+        tamanho,
+        modificado_em,
+        extensao: ent.isDirectory() ? '' : path.extname(ent.name).toLowerCase().replace('.', '')
+      });
+    }
+
+    itens.sort((a, b) => {
+      if (a.tipo !== b.tipo) return a.tipo === 'pasta' ? -1 : 1;
+      return a.nome.localeCompare(b.nome, 'pt-BR');
+    });
+
+    res.json({
+      conectado: true,
+      raiz,
+      subpath: resolved.cleanSub,
+      total: itens.length,
+      itens
+    });
+  } catch (err) {
+    console.error('[Dell SMB List Error]:', err.message);
+    res.status(500).json({ error: 'Erro ao listar arquivos do Servidor Dell: ' + err.message });
+  }
+});
+
+app.get('/api/arquivos/dell/download', authMiddleware, async (req, res) => {
+  try {
+    const raiz = String(req.query.raiz || 'clientes').toLowerCase();
+    const subpath = String(req.query.subpath || '');
+    const resolved = resolverCaminhoDellSeguro(raiz, subpath);
+    if (!resolved || !resolved.cleanSub) {
+      return res.status(400).json({ error: 'Arquivo inválido.' });
+    }
+    const st = await fs.promises.stat(resolved.fullPath).catch(() => null);
+    if (!st || !st.isFile()) {
+      return res.status(404).json({ error: 'Arquivo não encontrado no Servidor Dell.' });
+    }
+    res.download(resolved.fullPath, path.basename(resolved.fullPath));
+  } catch (err) {
+    console.error('[Dell SMB Download Error]:', err.message);
+    res.status(500).json({ error: 'Erro ao baixar arquivo do Servidor Dell.' });
+  }
+});
+
 // Fallback para SPA
 app.get('*', (req, res) => {
   res.sendFile(path.join(__dirname, 'public', 'index.html'));
 });
 
 // Inicialização
+async function garantirSchemaCalendarioEPgrPcmso() {
+  try {
+    await pool.query(`
+      ALTER TABLE eventos_calendario ALTER COLUMN empresa_id DROP NOT NULL;
+      ALTER TABLE eventos_calendario
+        ADD COLUMN IF NOT EXISTS operador_id UUID REFERENCES operadores(id) ON DELETE SET NULL,
+        ADD COLUMN IF NOT EXISTS hora_fim VARCHAR(10),
+        ADD COLUMN IF NOT EXISTS sla_limite TIMESTAMPTZ,
+        ADD COLUMN IF NOT EXISTS trava_agenda BOOLEAN NOT NULL DEFAULT FALSE,
+        ADD COLUMN IF NOT EXISTS compartilhado_com UUID[] NOT NULL DEFAULT '{}'::uuid[];
+      CREATE INDEX IF NOT EXISTS idx_eventos_calendario_operador ON eventos_calendario(operador_id);
+      ALTER TABLE demandas_kanban
+        ADD COLUMN IF NOT EXISTS depende_de_id UUID REFERENCES demandas_kanban(id) ON DELETE SET NULL;
+      CREATE INDEX IF NOT EXISTS idx_demandas_kanban_depende_de ON demandas_kanban(depende_de_id);
+    `);
+    console.log('✅ [VITA-DEM-06/08] Schema de Calendário Integrado + Dependência PGR->PCMSO pronto');
+  } catch (err) {
+    console.error('❌ [VITA-DEM-06/08] Erro ao inicializar schema:', err.message);
+  }
+}
+
 async function garantirTabelaTransferenciasSeletivas() {
   try {
     await pool.query(`
@@ -5177,5 +5844,6 @@ app.listen(PORT, '0.0.0.0', async () => {
   console.log(`[Soberano Mode]: Conectado ao PostgreSQL em ${process.env.PGHOST || '127.0.0.1'}:${process.env.PGPORT || '5432'}`);
   await garantirTabelaTransferenciasSeletivas();
   await garantirSchemaEmailCorporativo();
+  await garantirSchemaCalendarioEPgrPcmso();
   iniciarAgendadorOutlook();
 });

@@ -1,0 +1,826 @@
+<!DOCTYPE html>
+<html lang="pt-BR" class="h-full bg-[#f5f5f7]">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Checklist de Campo SST — PGR/LTCAT + AEP | VitaCare Ocupacional</title>
+  
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://unpkg.com/feather-icons"></script>
+
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&family=Inter:wght@400;500;600;700&display=swap');
+    
+    :root {
+      box-sizing: border-box;
+      padding-top: env(safe-area-inset-top, 0px);
+      padding-bottom: env(safe-area-inset-bottom, 0px);
+      --bg: #f5f5f7;
+      --sf: #ffffff;
+      --tx: #1d1d1f;
+      --mu: #86868b;
+      --ac: #0f6b4f;
+      --ac-hover: #0c563f;
+      --ac2: #ffffff;
+      --bd: #e5e5ea;
+      --wa: #b3541e;
+    }
+
+    * {
+      box-sizing: border-box;
+      font-family: 'Plus Jakarta Sans', 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    .no-scrollbar::-webkit-scrollbar { display: none; }
+    .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+
+    header {
+      position: sticky;
+      top: env(safe-area-inset-top, 0px);
+      z-index: 30;
+      backdrop-filter: blur(20px);
+      -webkit-backdrop-filter: blur(20px);
+    }
+
+    nav {
+      position: sticky;
+      top: calc(env(safe-area-inset-top, 0px) + 57px);
+      z-index: 20;
+    }
+
+    nav button.on {
+      background: #0f6b4f;
+      color: #ffffff;
+      border-color: #0f6b4f;
+      box-shadow: 0 2px 8px rgba(15, 107, 79, 0.25);
+    }
+
+    .card {
+      background: #ffffff;
+      border: 1px solid #e5e5ea;
+      border-radius: 16px;
+      padding: 16px;
+      margin-bottom: 12px;
+      box-shadow: 0 1px 3px rgba(0, 0, 0, 0.03);
+    }
+
+    label {
+      display: block;
+      font-size: 11px;
+      font-weight: 600;
+      color: #636366;
+      margin: 10px 0 3px;
+      text-transform: uppercase;
+      letter-spacing: 0.03em;
+    }
+
+    input, select, textarea {
+      width: 100%;
+      padding: 10px 12px;
+      border: 1px solid #e5e5ea;
+      border-radius: 12px;
+      background: #fbfbfd;
+      color: #1d1d1f;
+      font-size: 13px;
+      transition: all 0.15s ease;
+    }
+
+    input:focus, select:focus, textarea:focus {
+      outline: none;
+      border-color: #0f6b4f;
+      background: #ffffff;
+      box-shadow: 0 0 0 3px rgba(15, 107, 79, 0.12);
+    }
+
+    textarea { min-height: 70px; }
+
+    .chip {
+      border: 1px solid #e5e5ea;
+      background: #f5f5f7;
+      color: #1d1d1f;
+      padding: 6px 12px;
+      border-radius: 20px;
+      font-size: 12px;
+      font-weight: 500;
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+
+    .chip:hover {
+      background: #ebebed;
+    }
+
+    .chip.on {
+      background: #0f6b4f;
+      color: #ffffff;
+      border-color: #0f6b4f;
+    }
+
+    .th-img-box {
+      width: 90px;
+      height: 90px;
+      object-fit: cover;
+      border-radius: 12px;
+      border: 1px solid #e5e5ea;
+    }
+
+    #rel {
+      background: #ffffff;
+      color: #111111;
+      padding: 24px;
+      border-radius: 16px;
+      font-size: 14px;
+      border: 1px solid #e5e5ea;
+    }
+
+    #rel h1 {
+      font-size: 20px;
+      font-weight: 800;
+      margin: 0 0 6px;
+      color: #0f6b4f;
+    }
+
+    #rel h3 {
+      border-bottom: 2px solid #0f6b4f;
+      padding-bottom: 4px;
+      margin: 20px 0 10px;
+      font-size: 15px;
+      font-weight: 700;
+      color: #1d1d1f;
+    }
+
+    #rel .it {
+      border: 1px solid #e5e5ea;
+      border-radius: 10px;
+      padding: 12px;
+      margin: 8px 0;
+      background: #fafafa;
+      break-inside: avoid;
+    }
+
+    #rel .it p { margin: 4px 0; font-size: 13px; }
+    #rel img.evidencia { width: 150px; height: 110px; object-fit: cover; margin: 4px; border-radius: 6px; border: 1px solid #d1d1d6; }
+
+    @media print {
+      header, nav, .np, #warn, .btn-action { display: none !important; }
+      body { background: #ffffff !important; }
+      main { max-width: none !important; padding: 0 !important; }
+      #rel { border: none !important; padding: 0 !important; }
+      :root { padding: 0 !important; }
+    }
+  </style>
+</head>
+<body class="min-h-full flex flex-col antialiased select-none text-[#1d1d1f]">
+
+  <!-- ========================================================================= -->
+  <!-- 1. HEADER DO APLICATIVO DE CAMPO -->
+  <!-- ========================================================================= -->
+  <header class="bg-white/95 border-b border-[#e5e5ea] px-4 py-2.5 shadow-2xs">
+    <div class="max-w-4xl mx-auto flex items-center justify-between gap-3">
+      
+      <!-- Lado Esquerdo: Identidade & Título -->
+      <div class="flex items-center gap-3">
+        <a href="javascript:voltarParaPainel()" title="Voltar ao Painel VitaCare"
+          class="w-9 h-9 rounded-xl bg-[#f5f5f7] hover:bg-[#ebebed] text-[#1d1d1f] flex items-center justify-center transition active:scale-95 border border-[#e5e5ea]">
+          <i data-feather="arrow-left" class="w-4 h-4"></i>
+        </a>
+        <div>
+          <div class="flex items-center gap-2">
+            <h1 class="text-sm sm:text-base font-extrabold tracking-tight text-[#1d1d1f] flex items-center gap-1.5">
+              <span>Checklist de Campo SST</span>
+              <span class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-50 text-[#0f6b4f] border border-emerald-200 uppercase">VitaCare</span>
+            </h1>
+          </div>
+          <p class="text-[11px] text-[#86868b] leading-none mt-0.5">PGR/LTCAT e AEP · Resiliência Local (Offline)</p>
+        </div>
+      </div>
+
+      <!-- Lado Direito: Status & Ação Rápida -->
+      <div class="flex items-center gap-2">
+        <span id="badge-online" class="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
+          <span class="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
+          <span>Online</span>
+        </span>
+        <button onclick="trocarTab('rel')" class="np px-3.5 py-1.5 rounded-xl bg-[#0f6b4f] hover:bg-[#0c563f] text-white text-xs font-bold transition shadow-xs flex items-center gap-1.5">
+          <i data-feather="file-text" class="w-3.5 h-3.5"></i>
+          <span>Gerar Laudo</span>
+        </button>
+      </div>
+
+    </div>
+  </header>
+
+  <!-- ========================================================================= -->
+  <!-- 2. BARRA DE NAVEGAÇÃO HORIZONTAL POR ABAS -->
+  <!-- ========================================================================= -->
+  <nav class="bg-white border-b border-[#e5e5ea] px-3 py-2 shadow-2xs overflow-x-auto no-scrollbar">
+    <div class="max-w-4xl mx-auto flex items-center gap-2" id="nav-tabs"></div>
+  </nav>
+
+  <!-- Banner de Aviso / Capacidade -->
+  <div id="warn" class="max-w-4xl mx-auto px-4 mt-2"></div>
+
+  <!-- ========================================================================= -->
+  <!-- 3. CONTEÚDO PRINCIPAL (MAIN VIEW) -->
+  <!-- ========================================================================= -->
+  <main id="app" class="max-w-4xl mx-auto w-full px-4 py-4 pb-24 flex-1"></main>
+
+  <script>
+    const API_BASE = window.location.pathname.startsWith('/vitacare') ? '/vitacare' : '';
+    const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+    let st = { meta: {}, L: {}, fx: {} };
+    let tab = 'emp';
+    let rm = 'all';
+    let empresasVitaCare = [];
+
+    // Carrega dados salvos no aparelho (localStorage)
+    try {
+      const salvo = localStorage.getItem('vitacare_sst_inspecao') || localStorage.getItem('sst1');
+      if (salvo) st = Object.assign(st, JSON.parse(salvo));
+    } catch (e) {
+      console.warn('Erro ao restaurar storage:', e);
+    }
+
+    const SN = ['Sim', 'Não'];
+    const OK = ['Conforme', 'Não conforme', 'Não se aplica'];
+
+    const S = {
+      ghe: {
+        t: 'Setores, GHE e Funções',
+        n: 'Função',
+        f: [
+          ['setor', 'Setor / GHE'],
+          ['funcao', 'Função / Cargo'],
+          ['status', 'Situação', 'sel', ['Mantida', 'Alterada', 'Incluída', 'Excluída']],
+          ['obs', 'O que mudou', 'ta'],
+          ['_hd', 'Descrição do Ambiente de Trabalho', 'hd'],
+          ['estr', 'Estrutura Física', 'sel', ['Alvenaria', 'Estrutura metálica', 'Concreto / pré-moldado', 'Madeira', 'Outro (descrever nas observações)']],
+          ['piso', 'Tipo de Piso', 'sel', ['Cerâmica / porcelanato', 'Cimento queimado', 'Concreto usinado', 'Vinílico / laminado', 'Terra / brita', 'Outro (descrever nas observações)']],
+          ['cob', 'Cobertura', 'sel', ['Laje', 'Telha de fibrocimento', 'Telha metálica', 'Telha cerâmica', 'Forro de gesso / PVC', 'Outro (descrever nas observações)']],
+          ['ilum', 'Iluminação', 'sel', ['Natural', 'Artificial', 'Natural e artificial', 'Insuficiente']],
+          ['vent', 'Ventilação', 'sel', ['Natural', 'Artificial (ventilador / ar-condicionado)', 'Exaustão', 'Natural e artificial', 'Insuficiente']],
+          ['ambobs', 'Observações do Ambiente', 'ta']
+        ]
+      },
+      rsc: {
+        t: 'Levantamento de Riscos por Função',
+        n: 'Risco',
+        f: [
+          ['funcao', 'Função / GHE', 'ghe'],
+          ['cat', 'Categoria do Risco', 'sel', ['Físico', 'Químico', 'Biológico', 'Ergonômico', 'Acidente']],
+          ['agente', 'Agente (ex: Ruído, Poeira, Postura, Calor)'],
+          ['fonte', 'Fonte Geradora'],
+          ['tempo', 'Tempo / Frequência de Exposição'],
+          ['hab', 'Exposição Habitual e Permanente?', 'sel', ['Sim, habitual e permanente', 'Habitual, intermitente', 'Ocasional', 'Não há exposição']],
+          ['foto', 'Fotos de Evidência Técnica', 'ph'],
+          ['obs', 'Observações e Enquadramento', 'ta']
+        ]
+      },
+      qui: {
+        t: 'Produtos Químicos Manipulados',
+        n: 'Produto',
+        f: [
+          ['nome', 'Nome Comercial / Substância'],
+          ['funcao', 'Função / Setor que Utiliza', 'ghe'],
+          ['uso', 'Modo de Uso, Quantidade e Frequência'],
+          ['foto', 'Foto do Rótulo ou da FDS (FISPOC)', 'ph'],
+          ['fds', 'FDS Disponível no Local?', 'sel', ['Sim, no local', 'Não, RE solicita à empresa', 'Não se aplica']]
+        ]
+      },
+      maq: {
+        t: 'Máquinas e Equipamentos (NR-12)',
+        n: 'Máquina',
+        f: [
+          ['nome', 'Nome da Máquina / Equipamento'],
+          ['funcao', 'Função que Opera', 'ghe'],
+          ['prot', 'Proteções e Dispositivos de Segurança Existentes'],
+          ['foto', 'Foto da Máquina / Painel', 'ph'],
+          ['obs', 'Observações Técnicas', 'ta']
+        ]
+      },
+      ctl: {
+        t: 'Medidas de Controle Existentes',
+        n: 'Medida',
+        f: [
+          ['funcao', 'Função / Risco Relacionado', 'ghe'],
+          ['tipo', 'Tipo de Medida', 'sel', ['EPC', 'EPI', 'Administrativa']],
+          ['desc', 'Medida / Equipamento (ex: exaustor, luva nitrílica, treinamento NR-35)'],
+          ['func', 'Funcionando / Em Uso Regular?', 'sel', ['Sim', 'Parcialmente', 'Não', 'Não se aplica']],
+          ['ca', 'Nº do CA (somente para EPIs)'],
+          ['pend', 'Comprovação (Ficha de EPI, Ordem de Serviço, Treinamento)', 'sel', ['Apresentada', 'RE solicita à empresa']],
+          ['foto', 'Foto da Evidência / Ficha', 'ph'],
+          ['obs', 'Observações', 'ta']
+        ]
+      },
+      aep: {
+        t: 'AEP — Avaliação Ergonômica Preliminar (NR-17)',
+        n: 'Posto Representativo',
+        f: [
+          ['funcao', 'Função / Posto de Trabalho', 'ghe'],
+          ['foto1', 'Visão Geral do Posto', 'ph'],
+          ['foto2', 'Foto Lateral do Trabalhador em Atividade (Postura)', 'ph'],
+          ['foto3', 'Foto Frontal (Monitor, Alcance, Teclado)', 'ph'],
+          ['foto4', 'Posturas Críticas (Flexão, Torção, Braços Elevados)', 'ph'],
+          ['posturas', 'Posturas Críticas Observadas em Campo', 'ta'],
+          ['foto5', 'Manuseio e Levantamento de Carga', 'ph'],
+          ['carga', 'Existe Manuseio de Cargas?', 'sel', SN],
+          ['cfreq', 'Peso da Carga, Frequência e Distância de Transporte'],
+          ['foto6', 'Cadeira e Regulagens Disponíveis', 'ph'],
+          ['foto7', 'Medição com Luxímetro no Plano de Trabalho', 'ph'],
+          ['lux', 'Iluminância Medida em Campo (lux)'],
+          ['pos', 'Postura de Trabalho Predominante', 'sel', ['Sentado', 'Em pé', 'Alternado']],
+          ['ritmo', 'Ritmo de Trabalho, Metas, Pausas e Rodízios', 'ta'],
+          ['mob', 'Mobiliário Regulável?', 'sel', ['Sim', 'Parcialmente', 'Não']],
+          ['ajusta', 'O Trabalhador Sabe Regular Seu Posto?', 'sel', SN],
+          ['term', 'Conforto Térmico Observado', 'ta'],
+          ['acus', 'Conforto Acústico Observado', 'ta']
+        ]
+      }
+    };
+
+    const FX = {
+      crit: {
+        t: 'Atividades Críticas Identificadas',
+        o: ['Não se aplica', 'Existe, controlada', 'Existe, com pendências'],
+        i: ['Trabalho em Altura (NR-35)', 'Espaço Confinado (NR-33)', 'Instalações e Serviços em Eletricidade (NR-10)', 'Máquinas e Equipamentos Rotativos (NR-12)']
+      },
+      emg: {
+        t: 'Condições de Emergência e Combate a Incêndio',
+        o: OK,
+        i: ['Extintores de Incêndio (validade, acesso, sinalização)', 'Rotas de Fuga, Portas e Saídas de Emergência', 'Sinalização Fotoluminescente de Emergência', 'Iluminação de Emergência Operante']
+      }
+    };
+
+    const TPL = [
+      ['Físico', 'Ruído Contínuo/Intermitente'],
+      ['Físico', 'Calor (Sobrecarga Térmica)'],
+      ['Físico', 'Vibração de Corpo Inteiro / VMB'],
+      ['Físico', 'Radiação Não Ionizante (Solda/Solar)'],
+      ['Químico', 'Poeiras Minerais / Respiráveis'],
+      ['Químico', 'Vapores Orgânicos e Solventes'],
+      ['Químico', 'Névoas e Fumos Metálicos'],
+      ['Biológico', 'Bactérias / Fungos / Material Biológico'],
+      ['Ergonômico', 'Postura Inadequada / Esforço Físico'],
+      ['Ergonômico', 'Levantamento Manual de Cargas'],
+      ['Ergonômico', 'Movimentos Repetitivos'],
+      ['Ergonômico', 'Iluminância Inadequada'],
+      ['Acidente', 'Choque Elétrico (Eletricidade)'],
+      ['Acidente', 'Queda com Diferença de Nível (Altura)'],
+      ['Acidente', 'Prensamento / Corte em Máquinas'],
+      ['Acidente', 'Ferramentas Cortantes / Perfurocortantes'],
+      ['Acidente', 'Risco de Incêndio e Explosão']
+    ];
+
+    const TABS = [
+      ['emp', 'Empresa & GHE'],
+      ['rsc', 'Riscos SST'],
+      ['qui', 'Químicos'],
+      ['maq', 'Máquinas'],
+      ['ctl', 'Controles'],
+      ['cri', 'Críticas & Emergência'],
+      ['aep', 'AEP (Ergonomia)'],
+      ['rel', 'Relatório Técnico']
+    ];
+
+    const META = [
+      ['empresa', 'Razão Social / Nome Fantasia'],
+      ['cnpj', 'CNPJ'],
+      ['unid', 'Unidade / Endereço da Visita'],
+      ['data', 'Data da Inspeção', 'date'],
+      ['resp', 'Responsável Técnico pela Inspeção'],
+      ['acomp', 'Acompanhante / Contato na Empresa']
+    ];
+
+    let t0;
+    function save() {
+      clearTimeout(t0);
+      t0 = setTimeout(() => {
+        try {
+          localStorage.setItem('vitacare_sst_inspecao', JSON.stringify(st));
+          wr('');
+        } catch (e) {
+          wr('Armazenamento do aparelho cheio. Gere o relatório e salve em PDF para não perder imagens.');
+        }
+      }, 300);
+    }
+
+    function wr(m) {
+      const el = document.getElementById('warn');
+      if (el) el.innerHTML = m ? `<div class="p-3 bg-amber-50 border border-amber-200 text-amber-900 text-xs rounded-xl font-medium">${m}</div>` : '';
+    }
+
+    function voltarParaPainel() {
+      window.location.href = `${API_BASE}/`;
+    }
+
+    // Carrega empresas da base VitaCare para preenchimento ágil
+    async function carregarEmpresasVitaCare() {
+      try {
+        const res = await fetch(`${API_BASE}/api/clientes`);
+        if (res.ok) {
+          empresasVitaCare = await res.json();
+          renderEmpresaSeletor();
+        }
+      } catch (e) {
+        console.log('Modo offline: empresas remotas não sincronizadas.');
+      }
+    }
+
+    function renderEmpresaSeletor() {
+      const sel = document.getElementById('seletor-empresa-vitacare');
+      if (!sel || !empresasVitaCare.length) return;
+      sel.innerHTML = '<option value="">-- Selecione da Base VitaCare para Autocompletar --</option>' +
+        empresasVitaCare.map(e => `<option value="${e.id}" data-cnpj="${esc(e.cnpj)}" data-nome="${esc(e.nome_fantasia || e.razao_social)}">${esc(e.nome_fantasia || e.razao_social)} (${esc(e.cnpj)})</option>`).join('');
+    }
+
+    function selecionarEmpresaBase(sel) {
+      const opt = sel.options[sel.selectedIndex];
+      if (!opt || !opt.value) return;
+      st.meta.empresa = opt.getAttribute('data-nome') || '';
+      st.meta.cnpj = opt.getAttribute('data-cnpj') || '';
+      save();
+      render();
+    }
+
+    function fld(f, o, a) {
+      const v = o[f[0]];
+      const l = `<label>${f[1]}</label>`;
+
+      if (f[2] === 'hd') {
+        return `<h3 class="text-xs font-bold uppercase tracking-wider text-[#0f6b4f] mt-4 mb-1 border-b border-emerald-100 pb-1">${f[1]}</h3>`;
+      }
+
+      if (f[2] === 'ghe') {
+        const g = (st.L.ghe || []).filter(x => x.funcao && x.status !== 'Excluída').map(x => (x.setor ? x.setor + ' — ' : '') + x.funcao);
+        if (v && g.indexOf(v) < 0) g.push(v);
+        return l + (g.length
+          ? `<select ${a}><option value="">Selecione o GHE / Função cadastrada</option>${g.map(x => `<option${v === x ? ' selected' : ''}>${esc(x)}</option>`).join('')}</select>`
+          : `<input value="${esc(v)}" ${a} placeholder="Cadastre os GHE na aba Empresa & GHE para vincular aqui">`);
+      }
+
+      if (f[2] === 'ta') return `${l}<textarea ${a}>${esc(v)}</textarea>`;
+      if (f[2] === 'sel') return `${l}<select ${a}><option value="">Selecione</option>${f[3].map(x => `<option${v === x ? ' selected' : ''}>${x}</option>`).join('')}</select>`;
+      
+      if (f[2] === 'ph') {
+        return `${l}<div class="flex flex-wrap gap-2 my-2">${(v || []).map((p, j) => `
+          <div class="relative inline-block">
+            <img src="${p}" class="th-img-box">
+            <i data-rm="${j}" ${a} class="absolute -top-1.5 -right-1.5 bg-rose-600 text-white rounded-full w-5 h-5 flex items-center justify-center text-xs font-bold cursor-pointer shadow-xs">×</i>
+          </div>`).join('')}</div>
+          <input type="file" accept="image/*" capture="environment" multiple ${a} class="file:mr-3 file:py-1.5 file:px-3 file:rounded-xl file:border-0 file:text-xs file:font-semibold file:bg-emerald-50 file:text-[#0f6b4f] hover:file:bg-emerald-100 text-xs">`;
+      }
+
+      return `${l}<input ${f[2] ? `type="${f[2]}" ` : ''}value="${esc(v)}" ${a}>`;
+    }
+
+    function list(n) {
+      const s = S[n];
+      const a = st.L[n] = st.L[n] || [];
+
+      return `
+        <div class="flex items-center justify-between mb-2">
+          <h2 class="text-base font-extrabold text-[#1d1d1f]">${s.t}</h2>
+          <span class="text-xs font-bold text-[#86868b]">${a.length} registrado(s)</span>
+        </div>
+        ${n === 'rsc' ? `
+          <div class="card bg-[#fbfbfd]">
+            <p class="text-xs text-[#86868b] mb-2 font-semibold">Riscos SST Recorrentes (Toque para adicionar pré-configurado):</p>
+            <div class="flex flex-wrap gap-1.5">
+              ${TPL.map((x, i) => `<button class="chip text-xs" data-tpl="${i}">+ ${x[1]}</button>`).join('')}
+            </div>
+          </div>
+        ` : ''}
+        ${!a.length ? `<div class="p-6 text-center text-xs text-[#86868b] bg-white rounded-2xl border border-dashed border-[#e5e5ea] mb-3">Nenhum registro ainda neste bloco. Toque no botão abaixo para adicionar.</div>` : ''}
+        ${a.map((o, i) => `
+          <div class="card">
+            <div class="flex items-center justify-between border-b border-[#f2f2f7] pb-2 mb-2">
+              <span class="text-xs font-bold text-[#0f6b4f]">${s.n} #${i + 1}</span>
+              <button data-del="${n}:${i}" class="text-xs font-semibold text-rose-600 hover:text-rose-700 px-2 py-0.5 rounded-lg hover:bg-rose-50 transition">Remover</button>
+            </div>
+            ${s.f.map(f => fld(f, o, `data-l="${n}" data-i="${i}" data-k="${f[0]}"`)).join('')}
+          </div>
+        `).join('')}
+        <button class="w-full py-3 bg-[#0f6b4f] hover:bg-[#0c563f] text-white rounded-xl text-xs font-bold shadow-xs transition active:scale-98 flex items-center justify-center gap-1.5" data-add="${n}">
+          <span>+ Adicionar ${s.n}</span>
+        </button>
+      `;
+    }
+
+    function fixed(k) {
+      const x = FX[k];
+      return `
+        <h2 class="text-base font-extrabold text-[#1d1d1f] mt-4 mb-2">${x.t}</h2>
+        ${x.i.map(it => {
+          const d = (st.fx[k + it] = st.fx[k + it] || {});
+          return `
+            <div class="card">
+              <span class="text-xs font-bold text-[#1d1d1f]">${it}</span>
+              ${fld(['v', 'Situação', 'sel', x.o], d, `data-f="${k + it}" data-k="v"`)}
+              ${fld(['o', 'Observações', 'ta'], d, `data-f="${k + it}" data-k="o"`)}
+            </div>
+          `;
+        }).join('')}
+      `;
+    }
+
+    function trocarTab(novaTab) {
+      tab = novaTab;
+      render();
+      window.scrollTo(0, 0);
+    }
+
+    function render() {
+      // Barra de navegação
+      const navEl = document.getElementById('nav-tabs');
+      if (navEl) {
+        navEl.innerHTML = TABS.map(t => `
+          <button data-tab="${t[0]}" class="flex-none px-3.5 py-1.5 rounded-xl border border-[#e5e5ea] text-xs font-semibold whitespace-nowrap transition ${t[0] === tab ? 'on' : 'bg-white text-[#1d1d1f] hover:bg-[#ebebed]'}">
+            ${t[1]}
+          </button>
+        `).join('');
+      }
+
+      let h = '';
+      if (tab === 'emp') {
+        h = `
+          <div class="card bg-emerald-50/50 border-emerald-200/60 mb-3">
+            <label class="!text-emerald-900 !mt-0">Vincular Empresa da Base VitaCare (Opcional)</label>
+            <select id="seletor-empresa-vitacare" onchange="selecionarEmpresaBase(this)" class="bg-white font-medium text-xs">
+              <option value="">Carregando base de clientes...</option>
+            </select>
+            <p class="text-[11px] text-[#86868b] mt-1">Selecione para preencher automaticamente Razão Social e CNPJ ou digite manualmente abaixo.</p>
+          </div>
+          <div class="flex items-center justify-between mb-2">
+            <h2 class="text-base font-extrabold text-[#1d1d1f]">Dados Gerais da Visita Técnica</h2>
+          </div>
+          <div class="card">
+            ${META.map(f => fld(f, st.meta, `data-m="1" data-k="${f[0]}"`)).join('')}
+          </div>
+          ${list('ghe')}
+        `;
+      } else if (tab === 'cri') {
+        h = `
+          ${fixed('crit')}
+          ${fixed('emg')}
+          <h2 class="text-base font-extrabold text-[#1d1d1f] mt-4 mb-2">Observações Gerais da Vistoria</h2>
+          <div class="card">
+            ${fld(['obs', 'Parecer Geral / Observações Técnicas', 'ta'], st.meta, 'data-m="1" data-k="obs"')}
+          </div>
+        `;
+      } else if (tab === 'rel') {
+        h = `
+          <div class="np card bg-[#fbfbfd]">
+            <div class="flex items-center justify-between mb-2">
+              <span class="text-xs font-bold text-[#1d1d1f]">Assinatura Digital do Responsável Técnico</span>
+              <button class="text-[11px] font-semibold text-rose-600 hover:underline" data-sigclr="1">Limpar Assinatura</button>
+            </div>
+            <canvas id="sig" width="600" height="160" style="width:100%;height:130px;border:1px solid #d1d1d6;border-radius:12px;background:#ffffff;touch-action:none"></canvas>
+            <p class="text-[11px] text-[#86868b] mt-1">Assine com o dedo ou caneta stylus sobre a área em branco acima.</p>
+          </div>
+
+          <div class="np flex flex-wrap items-center justify-between gap-2 my-3">
+            <div class="flex flex-wrap gap-1.5">
+              ${[['all', 'Relatório Completo (PGR + AEP)'], ['pgr', 'Somente PGR/LTCAT'], ['aep', 'Somente AEP']].map(x => `
+                <button class="chip ${rm === x[0] ? 'on' : ''}" data-rm2="${x[0]}">${x[1]}</button>
+              `).join('')}
+            </div>
+
+            <div class="flex items-center gap-2">
+              <button class="px-4 py-2 bg-[#0f6b4f] hover:bg-[#0c563f] text-white rounded-xl text-xs font-bold shadow-xs transition active:scale-98 flex items-center gap-1.5" onclick="window.print()">
+                <i data-feather="printer" class="w-3.5 h-3.5"></i>
+                <span>Imprimir / Salvar PDF</span>
+              </button>
+              <button class="px-3 py-2 border border-rose-200 text-rose-600 hover:bg-rose-50 rounded-xl text-xs font-semibold transition" data-clear="1">
+                Nova Inspeção (Limpar)
+              </button>
+            </div>
+          </div>
+
+          <div id="rel">${rel()}</div>
+        `;
+      } else {
+        h = list(tab);
+      }
+
+      document.getElementById('app').innerHTML = h;
+      if (tab === 'emp') renderEmpresaSeletor();
+      if (tab === 'rel') sigInit();
+      if (window.feather) feather.replace();
+    }
+
+    function sigInit() {
+      const c = document.getElementById('sig');
+      if (!c) return;
+      const x = c.getContext('2d');
+      x.lineWidth = 3;
+      x.lineCap = 'round';
+      x.strokeStyle = '#111111';
+
+      if (st.meta.sig) {
+        const im = new Image();
+        im.onload = () => x.drawImage(im, 0, 0);
+        im.src = st.meta.sig;
+      }
+
+      let d = false;
+      const p = e => {
+        const r = c.getBoundingClientRect();
+        return [(e.clientX - r.left) * c.width / r.width, (e.clientY - r.top) * c.height / r.height];
+      };
+
+      c.onpointerdown = e => {
+        d = true;
+        c.setPointerCapture(e.pointerId);
+        const q = p(e);
+        x.beginPath();
+        x.moveTo(q[0], q[1]);
+      };
+
+      c.onpointermove = e => {
+        if (!d) return;
+        const q = p(e);
+        x.lineTo(q[0], q[1]);
+        x.stroke();
+      };
+
+      c.onpointerup = () => {
+        d = false;
+        st.meta.sig = c.toDataURL('image/png');
+        save();
+      };
+    }
+
+    function items(n) {
+      const s = S[n];
+      return (st.L[n] || []).map((o, i) => `
+        <div class="it">
+          <b>${s.n} #${i + 1}</b>
+          ${s.f.map(f => {
+            const v = o[f[0]];
+            if (!v || (f[2] === 'ph' && !v.length)) return '';
+            return f[2] === 'ph'
+              ? `<p><i>${f[1]}:</i><br>${v.map(p => `<img src="${p}" class="evidencia">`).join('')}</p>`
+              : `<p><i>${f[1]}:</i> ${esc(v)}</p>`;
+          }).join('')}
+        </div>
+      `).join('') || '<p class="text-xs text-[#86868b] italic">Sem registros preenchidos neste bloco.</p>';
+    }
+
+    function rel() {
+      const m = st.meta;
+      let h = `
+        <div style="border-bottom: 2px solid #0f6b4f; padding-bottom: 12px; margin-bottom: 16px;">
+          <h1 style="color: #0f6b4f; margin: 0 0 4px; font-size: 22px;">
+            ${rm === 'pgr' ? 'Laudo Técnico de Inspeção de Campo — PGR/LTCAT' : rm === 'aep' ? 'Avaliação Ergonômica Preliminar (AEP — NR-17)' : 'Laudo Técnico de Vistoria de Campo SST — PGR/LTCAT e AEP'}
+          </h1>
+          <p style="font-size: 11px; color: #666; margin: 0;">Ecossistema VitaCare Gestão em Saúde & Medicina Ocupacional</p>
+        </div>
+
+        <div style="background: #fbfbfd; border: 1px solid #e5e5ea; border-radius: 8px; padding: 12px; margin-bottom: 16px; font-size: 13px;">
+          ${META.map(f => `<div><b>${f[1]}:</b> ${esc(m[f[0]] || 'Não informado')}</div>`).join('')}
+        </div>
+      `;
+
+      if (rm !== 'aep') {
+        h += `
+          <h3>1. Confirmação de Setores, GHE e Funções</h3>${items('ghe')}
+          <h3>2. Levantamento de Riscos por Função</h3>${items('rsc')}
+          <h3>3. Produtos Químicos</h3>${items('qui')}
+          <h3>4. Máquinas e Equipamentos (NR-12)</h3>${items('maq')}
+          <h3>5. Medidas de Controle Existentes</h3>${items('ctl')}
+        `;
+      }
+
+      if (rm !== 'aep') {
+        ['crit', 'emg'].forEach((k, n) => {
+          h += `<h3>${6 + n}. ${FX[k].t}</h3>`;
+          h += FX[k].i.map(it => {
+            const d = st.fx[k + it] || {};
+            return `<p><b>${it}:</b> ${esc(d.v || 'Não avaliado')}${d.o ? ` (${esc(d.o)})` : ''}</p>`;
+          }).join('');
+        });
+      }
+
+      if (rm !== 'aep') {
+        h += `<h3>8. Observações Gerais da Vistoria</h3><p>${esc(m.obs || 'Sem observações adicionais.')}</p>`;
+      }
+
+      const pend = (st.L.ctl || []).filter(c => c.pend === 'RE solicita à empresa').length + (st.L.qui || []).filter(c => c.fds === 'Não, RE solicita à empresa').length;
+      if (rm !== 'aep') {
+        h += `
+          <h3>Pendências a Solicitar à Empresa</h3>
+          <p>${pend ? `<b>${pend} item(ns)</b> marcado(s) como pendência de solicitação pela RE (Controles/FDS).` : 'Nenhuma pendência pendente de solicitação.'}</p>
+        `;
+      }
+
+      if (rm !== 'pgr') {
+        h += `<h3>9. AEP: Postos de Trabalho Avaliados</h3>${items('aep')}`;
+      }
+
+      if (st.meta.sig) {
+        h += `
+          <div style="margin-top: 30px; break-inside: avoid; border-top: 1px solid #ccc; padding-top: 12px; max-width: 300px;">
+            <p style="font-size: 11px; text-transform: uppercase; color: #666; margin: 0 0 6px;">Assinatura do Responsável Técnico</p>
+            <img src="${st.meta.sig}" style="width: 200px; height: 60px; object-fit: contain;">
+            <p style="margin: 4px 0 0; font-weight: bold; font-size: 13px;">${esc(m.resp || 'Responsável Técnico')}</p>
+          </div>
+        `;
+      }
+
+      return h;
+    }
+
+    function resize(file, cb) {
+      const r = new FileReader();
+      r.onload = () => {
+        const im = new Image();
+        im.onload = () => {
+          const k = Math.min(1, 800 / Math.max(im.width, im.height));
+          const c = document.createElement('canvas');
+          c.width = im.width * k;
+          c.height = im.height * k;
+          c.getContext('2d').drawImage(im, 0, 0, c.width, c.height);
+          cb(c.toDataURL('image/jpeg', 0.65));
+        };
+        im.src = r.result;
+      };
+      r.readAsDataURL(file);
+    }
+
+    function target(e) {
+      const d = e.dataset;
+      return d.m ? st.meta : d.f ? st.fx[d.f] : (st.L[d.l] || [])[d.i];
+    }
+
+    document.addEventListener('input', e => {
+      const t = e.target;
+      if (t.type === 'file' || !t.dataset.k) return;
+      const o = target(t);
+      if (o) {
+        o[t.dataset.k] = t.value;
+        save();
+      }
+    });
+
+    document.addEventListener('change', e => {
+      const t = e.target;
+      if (t.type !== 'file') return;
+      const o = target(t), k = t.dataset.k;
+      let n = t.files.length;
+      [...t.files].forEach(f => resize(f, u => {
+        (o[k] = o[k] || []).push(u);
+        if (--n === 0) {
+          save();
+          render();
+        }
+      }));
+    });
+
+    document.addEventListener('click', e => {
+      const t = e.target;
+      const d = t.dataset;
+
+      if (d.tab) {
+        trocarTab(d.tab);
+      } else if (d.add) {
+        (st.L[d.add] = st.L[d.add] || []).push({});
+        save();
+        render();
+      } else if (d.del) {
+        const [n, i] = d.del.split(':');
+        if (confirm('Deseja realmente remover este registro?')) {
+          st.L[n].splice(i, 1);
+          save();
+          render();
+        }
+      } else if (d.rm !== undefined) {
+        target(t)[d.k].splice(d.rm, 1);
+        save();
+        render();
+      } else if (d.tpl !== undefined) {
+        const x = TPL[d.tpl];
+        (st.L.rsc = st.L.rsc || []).push({ cat: x[0], agente: x[1] });
+        save();
+        render();
+      } else if (d.rm2) {
+        rm = d.rm2;
+        render();
+      } else if (d.sigclr) {
+        delete st.meta.sig;
+        save();
+        render();
+      } else if (d.clear && confirm('Atenção: deseja realmente limpar todos os dados desta inspeção e iniciar uma nova?')) {
+        st = { meta: {}, L: {}, fx: {} };
+        save();
+        render();
+      }
+    });
+
+    // Inicialização
+    render();
+    carregarEmpresasVitaCare();
+  </script>
+</body>
+</html>
