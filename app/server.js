@@ -2216,6 +2216,100 @@ app.get('/api/empresas', authMiddleware, async (req, res) => {
   }
 });
 
+// ------------------------------------------------------------------------------
+// WHITE LABEL & IDENTIDADE VISUAL POR CLIENTE
+// ------------------------------------------------------------------------------
+// Obter dados de White Label de uma empresa
+app.get('/api/empresas/:id/white-label', authMiddleware, async (req, res) => {
+  const { id } = req.params;
+  try {
+    const result = await pool.query(
+      `SELECT id, razao_social, nome_fantasia, cnpj,
+              white_label_ativo, logo_url, cor_primaria, cor_secundaria,
+              nome_marca, mensagem_portal
+       FROM empresas_clientes
+       WHERE id = $1`,
+      [id]
+    );
+    if (result.rows.length === 0) {
+      return res.status(404).json({ error: 'Empresa não encontrada' });
+    }
+    const emp = result.rows[0];
+    return res.json({
+      empresa_id: emp.id,
+      razao_social: emp.razao_social,
+      nome_fantasia: emp.nome_fantasia,
+      white_label_ativo: Boolean(emp.white_label_ativo),
+      logo_url: emp.logo_url || '',
+      cor_primaria: emp.cor_primaria || '#0071e3',
+      cor_secundaria: emp.cor_secundaria || '#f5f5f7',
+      nome_marca: emp.nome_marca || emp.nome_fantasia || emp.razao_social,
+      mensagem_portal: emp.mensagem_portal || ''
+    });
+  } catch (err) {
+    console.error('❌ [WhiteLabel GET Error]:', err.message);
+    return res.status(500).json({ error: 'Erro ao buscar configurações de white label' });
+  }
+});
+
+// Atualizar dados de White Label de uma empresa
+app.put('/api/empresas/:id/white-label', authMiddleware, async (req, res) => {
+  const { id } = req.params;
+  const {
+    white_label_ativo,
+    logo_url,
+    cor_primaria,
+    cor_secundaria,
+    nome_marca,
+    mensagem_portal
+  } = req.body;
+
+  try {
+    const corPrimariaLimpa = (cor_primaria && /^#[0-9A-Fa-f]{6}$/.test(cor_primaria.trim())) 
+      ? cor_primaria.trim() 
+      : '#0071e3';
+
+    const corSecundariaLimpa = (cor_secundaria && /^#[0-9A-Fa-f]{6}$/.test(cor_secundaria.trim())) 
+      ? cor_secundaria.trim() 
+      : '#f5f5f7';
+
+    const result = await pool.query(
+      `UPDATE empresas_clientes
+       SET white_label_ativo = $1,
+           logo_url = $2,
+           cor_primaria = $3,
+           cor_secundaria = $4,
+           nome_marca = $5,
+           mensagem_portal = $6,
+           updated_at = CURRENT_TIMESTAMP
+       WHERE id = $7
+       RETURNING id, razao_social, nome_fantasia, white_label_ativo, logo_url, cor_primaria, cor_secundaria, nome_marca, mensagem_portal`,
+      [
+        Boolean(white_label_ativo),
+        logo_url ? logo_url.trim() : null,
+        corPrimariaLimpa,
+        corSecundariaLimpa,
+        nome_marca ? nome_marca.trim() : null,
+        mensagem_portal ? mensagem_portal.trim() : null,
+        id
+      ]
+    );
+
+    if (result.rows.length === 0) {
+      return res.status(404).json({ error: 'Empresa não encontrada' });
+    }
+
+    const atualizada = result.rows[0];
+    return res.json({
+      ok: true,
+      empresa: atualizada
+    });
+  } catch (err) {
+    console.error('❌ [WhiteLabel PUT Error]:', err.message);
+    return res.status(500).json({ error: 'Erro ao salvar personalização white label' });
+  }
+});
+
 // Listar operadores da equipe para seleção
 app.get('/api/operadores', authMiddleware, async (req, res) => {
   try {
@@ -2869,7 +2963,15 @@ app.get('/api/portal/auth/me', clienteAuthMiddleware, async (req, res) => {
           cnpj: emp.cnpj,
           grau_risco: emp.grau_risco,
           telefone_whatsapp: emp.telefone_whatsapp,
-          email_contato: emp.email_contato
+          email_contato: emp.email_contato,
+          white_label: {
+            ativo: Boolean(emp.white_label_ativo),
+            logo_url: emp.logo_url || null,
+            cor_primaria: emp.cor_primaria || '#0071e3',
+            cor_secundaria: emp.cor_secundaria || '#f5f5f7',
+            nome_marca: emp.nome_marca || emp.nome_fantasia || emp.razao_social,
+            mensagem_portal: emp.mensagem_portal || null
+          }
         }
       });
     }
@@ -2877,7 +2979,8 @@ app.get('/api/portal/auth/me', clienteAuthMiddleware, async (req, res) => {
     const result = await pool.query(
       `SELECT u.id, u.nome, u.email, u.cargo_rh, u.telefone_whatsapp, u.ultimo_login_at,
               e.id as empresa_id, e.razao_social, e.nome_fantasia, e.cnpj, e.grau_risco,
-              e.telefone_whatsapp as empresa_whatsapp, e.email_contato as empresa_email
+              e.telefone_whatsapp as empresa_whatsapp, e.email_contato as empresa_email,
+              e.white_label_ativo, e.logo_url, e.cor_primaria, e.cor_secundaria, e.nome_marca, e.mensagem_portal
        FROM usuarios_empresas u
        JOIN empresas_clientes e ON u.empresa_id = e.id
        WHERE u.id = $1 AND u.ativo = TRUE`,
@@ -2903,7 +3006,15 @@ app.get('/api/portal/auth/me', clienteAuthMiddleware, async (req, res) => {
         cnpj: row.cnpj,
         grau_risco: row.grau_risco,
         telefone_whatsapp: row.empresa_whatsapp,
-        email_contato: row.empresa_email
+        email_contato: row.empresa_email,
+        white_label: {
+          ativo: Boolean(row.white_label_ativo),
+          logo_url: row.logo_url || null,
+          cor_primaria: row.cor_primaria || '#0071e3',
+          cor_secundaria: row.cor_secundaria || '#f5f5f7',
+          nome_marca: row.nome_marca || row.nome_fantasia || row.razao_social,
+          mensagem_portal: row.mensagem_portal || null
+        }
       }
     });
   } catch (err) {

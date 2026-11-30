@@ -137,6 +137,13 @@ function exibirApp() {
         switcher.classList.remove('flex');
       }
     }
+
+    // Aplica personalização White Label se ativa na empresa
+    if (emp.white_label && emp.white_label.ativo) {
+      aplicarWhiteLabelPortal(emp.white_label);
+    } else {
+      removerWhiteLabelPortal();
+    }
   }
 
   trocarAbaPortal('dashboard');
@@ -957,4 +964,85 @@ function obterBadgeStatus(status, vencimento) {
     return '<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-blue-50 text-[#0071e3] border border-blue-200">Alerta 60D</span>';
   }
   return '<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">Vigente</span>';
+}
+
+// ------------------------------------------------------------------------------
+// GESTÃO DINÂMICA DE TEMA WHITE LABEL NO PORTAL
+// ------------------------------------------------------------------------------
+function aplicarWhiteLabelPortal(wl) {
+  if (!wl || !wl.ativo) {
+    removerWhiteLabelPortal();
+    return;
+  }
+
+  const corPrimaria = wl.cor_primaria || '#0071e3';
+
+  // 1. Injeta ou atualiza o CSS dinâmico
+  let styleEl = document.getElementById('portal-dynamic-whitelabel-css');
+  if (!styleEl) {
+    styleEl = document.createElement('style');
+    styleEl.id = 'portal-dynamic-whitelabel-css';
+    document.head.appendChild(styleEl);
+  }
+
+  styleEl.innerHTML = `
+    :root {
+      --wl-primary: ${corPrimaria};
+    }
+    .bg-\\[\\#0071e3\\] { background-color: ${corPrimaria} !important; }
+    .hover\\:bg-\\[\\#0077ed\\]:hover { filter: brightness(1.1); }
+    .text-\\[\\#0071e3\\] { color: ${corPrimaria} !important; }
+    .border-\\[\\#0071e3\\] { border-color: ${corPrimaria} !important; }
+    .focus\\:border-\\[\\#0071e3\\]:focus { border-color: ${corPrimaria} !important; }
+    .focus\\:ring-\\[\\#0071e3\\]:focus { --tw-ring-color: ${corPrimaria} !important; }
+    .bg-blue-50 { background-color: ${corPrimaria}15 !important; }
+    .border-blue-200\\/60 { border-color: ${corPrimaria}30 !important; }
+  `;
+
+  // 2. Logo customizado
+  const containerLogo = document.getElementById('nav-empresa-iniciais')?.parentElement;
+  if (containerLogo) {
+    if (wl.logo_url) {
+      containerLogo.innerHTML = `<img id="portal-custom-logo-img" src="${escapeHTML(wl.logo_url)}" alt="Logo" class="w-full h-full object-contain p-1 rounded-xl" onerror="this.parentElement.innerHTML='<span id=\\'nav-empresa-iniciais\\'>${obterIniciais(wl.nome_marca || 'EC')}</span>'">`;
+      containerLogo.classList.remove('bg-blue-50');
+      containerLogo.classList.add('bg-white');
+    }
+  }
+
+  // 3. Título e Nome da Marca
+  if (wl.nome_marca) {
+    const elNome = document.getElementById('nav-empresa-nome');
+    if (elNome) elNome.textContent = wl.nome_marca;
+    document.title = `${wl.nome_marca} — Portal RH`;
+  }
+
+  // 4. Banner de Boas-Vindas no Dashboard
+  const elMsg = wl.mensagem_portal;
+  const dashboardSec = document.getElementById('portal-dashboard-section');
+  if (dashboardSec && elMsg) {
+    let banner = document.getElementById('portal-whitelabel-welcome-banner');
+    if (!banner) {
+      banner = document.createElement('div');
+      banner.id = 'portal-whitelabel-welcome-banner';
+      banner.className = 'p-4 rounded-2xl bg-white border border-[#e5e5ea] shadow-2xs flex items-center gap-3 text-xs text-[#1d1d1f] mb-4';
+      dashboardSec.insertBefore(banner, dashboardSec.firstChild);
+    }
+    banner.innerHTML = `
+      <div class="w-8 h-8 rounded-xl flex items-center justify-center shrink-0" style="background-color: ${corPrimaria}15; color: ${corPrimaria}">
+        <i data-feather="bell" class="w-4 h-4"></i>
+      </div>
+      <div class="flex-1">
+        <div class="font-bold text-[11px] uppercase tracking-wider" style="color: ${corPrimaria}">Comunicado do RH</div>
+        <p class="text-xs text-slate-700 mt-0.5">${escapeHTML(elMsg)}</p>
+      </div>
+    `;
+    if (window.feather) feather.replace();
+  }
+}
+
+function removerWhiteLabelPortal() {
+  const styleEl = document.getElementById('portal-dynamic-whitelabel-css');
+  if (styleEl) styleEl.remove();
+  const banner = document.getElementById('portal-whitelabel-welcome-banner');
+  if (banner) banner.remove();
 }
