@@ -5936,6 +5936,40 @@ app.post('/api/arquivos/dell/pasta', authMiddleware, async (req, res) => {
   }
 });
 
+// ------------------------------------------------------------------------------
+// COPILOTO VITINHO — IA OPERACIONAL & GROUNDING EM CLIENTES
+// ------------------------------------------------------------------------------
+const vitinhoEngine = require('./vitinho_engine');
+
+app.post('/api/vitinho/chat', authMiddleware, async (req, res) => {
+  const { mensagem, empresa_id, historico } = req.body;
+  if (!mensagem || !mensagem.trim()) {
+    return res.status(400).json({ error: 'Mensagem é obrigatória' });
+  }
+
+  try {
+    const resultado = await vitinhoEngine.responderVitinho(pool, {
+      mensagem,
+      empresa_id: empresa_id || null,
+      historico: Array.isArray(historico) ? historico : []
+    });
+    return res.json(resultado);
+  } catch (err) {
+    console.error('❌ [Vitinho Chat Error]:', err.message);
+    return res.status(500).json({ error: 'Erro ao processar consulta do Vitinho: ' + err.message });
+  }
+});
+
+app.get('/api/vitinho/panorama', authMiddleware, async (req, res) => {
+  try {
+    const panorama = await vitinhoEngine.obterPanoramaGeral(pool);
+    return res.json(panorama);
+  } catch (err) {
+    console.error('❌ [Vitinho Panorama Error]:', err.message);
+    return res.status(500).json({ error: 'Erro ao obter panorama: ' + err.message });
+  }
+});
+
 // Fallback para SPA
 app.get('*', (req, res) => {
   res.sendFile(path.join(__dirname, 'public', 'index.html'));

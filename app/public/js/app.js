@@ -138,16 +138,16 @@ function iniciarApp() {
 }
 
 function obterAbasPermitidas() {
-  if (!usuario) return ['chat'];
+  if (!usuario) return ['chat', 'vitinho'];
   if (usuario.role === 'admin') {
-    return ['chat', 'email', 'kanban', 'calendario', 'clientes', 'arquivos', 'inspecoes', 'waha', 'admin', 'agenda'];
+    return ['chat', 'vitinho', 'email', 'kanban', 'calendario', 'clientes', 'arquivos', 'inspecoes', 'waha', 'admin', 'agenda'];
   }
   const setor = usuario.setor_padrao || 'comercial';
   if (setor === 'tecnico' || setor === 'agendamento') {
-    return ['chat', 'email', 'kanban', 'calendario', 'clientes', 'arquivos', 'inspecoes', 'agenda'];
+    return ['chat', 'vitinho', 'email', 'kanban', 'calendario', 'clientes', 'arquivos', 'inspecoes', 'agenda'];
   }
   // comercial
-  return ['chat', 'email', 'kanban', 'calendario', 'clientes', 'arquivos'];
+  return ['chat', 'vitinho', 'email', 'kanban', 'calendario', 'clientes', 'arquivos'];
 }
 
 function abaPermitida(aba) {
@@ -353,6 +353,7 @@ function trocarAbaPrincipal(aba) {
 
   const botoes = {
     chat: document.getElementById('nav-btn-chat'),
+    vitinho: document.getElementById('nav-btn-vitinho'),
     email: document.getElementById('nav-btn-email'),
     kanban: document.getElementById('nav-btn-kanban'),
     calendario: document.getElementById('nav-btn-calendario'),
@@ -364,6 +365,7 @@ function trocarAbaPrincipal(aba) {
   };
 
   const secChat = document.getElementById('chat-section');
+  const secVitinho = document.getElementById('vitinho-section');
   const secEmail = document.getElementById('email-section');
   const secKanban = document.getElementById('kanban-section');
   const secCalendario = document.getElementById('calendario-section');
@@ -395,6 +397,7 @@ function trocarAbaPrincipal(aba) {
 
   // Oculta todas as seções
   secChat.classList.add('hidden');
+  if (secVitinho) secVitinho.classList.add('hidden');
   if (secEmail) secEmail.classList.add('hidden');
   secKanban.classList.add('hidden');
   if (secCalendario) secCalendario.classList.add('hidden');
@@ -406,6 +409,9 @@ function trocarAbaPrincipal(aba) {
   if (aba === 'chat') {
     secChat.classList.remove('hidden');
     carregarConversas();
+  } else if (aba === 'vitinho') {
+    if (secVitinho) secVitinho.classList.remove('hidden');
+    if (window.inicializarVitinho) window.inicializarVitinho();
   } else if (aba === 'email') {
     if (secEmail) secEmail.classList.remove('hidden');
     if (window.carregarWebmail) window.carregarWebmail();
