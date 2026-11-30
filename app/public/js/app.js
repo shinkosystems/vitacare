@@ -2434,15 +2434,18 @@ function trocarAbaAdmin(aba) {
   const btnUsers = document.getElementById('admin-tab-btn-users');
   const btnOut = document.getElementById('admin-tab-btn-outlook');
   const btnAgenda = document.getElementById('admin-tab-btn-agenda');
+  const btnWl = document.getElementById('admin-tab-btn-whitelabel');
   const mBtnDash = document.getElementById('admin-tab-mobile-dash');
   const mBtnUsers = document.getElementById('admin-tab-mobile-users');
   const mBtnOut = document.getElementById('admin-tab-mobile-outlook');
   const mBtnAgenda = document.getElementById('admin-tab-mobile-agenda');
+  const mBtnWl = document.getElementById('admin-tab-mobile-whitelabel');
 
   const subDash = document.getElementById('admin-subview-dashboard');
   const subUsers = document.getElementById('admin-subview-usuarios');
   const subOut = document.getElementById('admin-subview-outlook');
   const subAgenda = document.getElementById('admin-subview-agenda');
+  const subWl = document.getElementById('admin-subview-whitelabel');
   const periodoContainer = document.getElementById('admin-periodo-container');
   const usuariosActions = document.getElementById('admin-usuarios-actions');
 
@@ -2451,12 +2454,13 @@ function trocarAbaAdmin(aba) {
   const mobOff = 'flex-1 py-1 px-2 rounded-lg text-[#86868b] text-[11px] font-medium text-center flex items-center justify-center gap-1.5 transition-all whitespace-nowrap';
   const mobOn = 'flex-1 py-1 px-2 rounded-lg bg-white text-[#1d1d1f] font-semibold text-[11px] shadow-xs text-center flex items-center justify-center gap-1.5 transition-all whitespace-nowrap';
 
-  [btnDash, btnUsers, btnOut, btnAgenda].forEach(b => { if (b) b.className = deskOff; });
-  [mBtnDash, mBtnUsers, mBtnOut, mBtnAgenda].forEach(b => { if (b) b.className = mobOff; });
+  [btnDash, btnUsers, btnOut, btnAgenda, btnWl].forEach(b => { if (b) b.className = deskOff; });
+  [mBtnDash, mBtnUsers, mBtnOut, mBtnAgenda, mBtnWl].forEach(b => { if (b) b.className = mobOff; });
   subDash?.classList.add('hidden');
   subUsers?.classList.add('hidden');
   subOut?.classList.add('hidden');
   subAgenda?.classList.add('hidden');
+  subWl?.classList.add('hidden');
   periodoContainer?.classList.add('hidden');
   usuariosActions?.classList.add('hidden');
 
@@ -2478,6 +2482,11 @@ function trocarAbaAdmin(aba) {
     carregarRequerimentosAgendaAdmin();
     carregarGradeAgendaAdmin();
     carregarRecepcaoHojeAdmin();
+  } else if (aba === 'whitelabel') {
+    if (btnWl) btnWl.className = deskOn;
+    if (mBtnWl) mBtnWl.className = mobOn;
+    subWl?.classList.remove('hidden');
+    inicializarWhiteLabelAdmin();
   } else {
     if (btnUsers) btnUsers.className = deskOn;
     if (mBtnUsers) mBtnUsers.className = mobOn;
@@ -3250,7 +3259,7 @@ document.addEventListener('keydown', (e) => {
 
 function trocarAbaClienteDetalhe(aba) {
   abaClienteDetalheAtual = aba;
-  ['laudos', 'calendario', 'colaboradores', 'whatsapp', 'arquivos', 'whitelabel'].forEach(a => {
+  ['laudos', 'calendario', 'colaboradores', 'whatsapp', 'arquivos'].forEach(a => {
     const container = document.getElementById(`cliente-aba-${a}`);
     const btn = document.getElementById(`tab-btn-cliente-${a}`);
     if (container) {
@@ -3269,17 +3278,74 @@ function trocarAbaClienteDetalhe(aba) {
   if (aba === 'arquivos' && typeof window.carregarArquivosDellDoCliente === 'function' && clienteDetalhesAtivo?.empresa) {
     const emp = clienteDetalhesAtivo.empresa;
     window.carregarArquivosDellDoCliente(emp.pasta_dell || '', emp.razao_social || emp.nome_fantasia || '');
-  } else if (aba === 'whitelabel' && clienteDetalhesAtivo?.empresa) {
-    carregarWhiteLabelDoCliente(clienteDetalhesAtivo.empresa.id);
   }
 
   if (window.feather) feather.replace();
 }
 
 // ------------------------------------------------------------------------------
-// WHITE LABEL DO CLIENTE RH
+// GESTÃO WHITE LABEL & MARCAS MULTITENANT (ADMIN & MÉTRICAS)
 // ------------------------------------------------------------------------------
+let listaEmpresasWhiteLabelAdmin = [];
+let empresaSelecionadaWlId = null;
 let cacheWhiteLabelAtivo = null;
+
+async function inicializarWhiteLabelAdmin() {
+  const select = document.getElementById('wl-admin-empresa-select');
+  if (!select) return;
+
+  try {
+    const token = localStorage.getItem('vitacare_token');
+    const res = await fetch(`${API_BASE}/api/clientes`, {
+      headers: { 'Authorization': `Bearer ${token}` }
+    });
+    if (!res.ok) throw new Error('Não foi possível listar as empresas');
+    const data = await res.json();
+    listaEmpresasWhiteLabelAdmin = (data.clientes || data || []).sort((a, b) => {
+      const nomeA = (a.nome_fantasia || a.razao_social || '').toUpperCase();
+      const nomeB = (b.nome_fantasia || b.razao_social || '').toUpperCase();
+      return nomeA.localeCompare(nomeB, 'pt-BR');
+    });
+
+    if (listaEmpresasWhiteLabelAdmin.length === 0) {
+      select.innerHTML = '<option value="">Nenhuma empresa cadastrada</option>';
+      return;
+    }
+
+    select.innerHTML = listaEmpresasWhiteLabelAdmin.map(emp => {
+      const nome = emp.nome_fantasia || emp.razao_social || `Empresa #${emp.id}`;
+      const cnpj = emp.cnpj ? ` (${emp.cnpj})` : '';
+      const badgeWl = emp.white_label_ativo ? ' ★ [Personalizada]' : '';
+      return `<option value="${emp.id}">${escapeHTML(nome + cnpj + badgeWl)}</option>`;
+    }).join('');
+
+    const targetId = empresaSelecionadaWlId && listaEmpresasWhiteLabelAdmin.some(e => String(e.id) === String(empresaSelecionadaWlId))
+      ? empresaSelecionadaWlId
+      : listaEmpresasWhiteLabelAdmin[0].id;
+
+    select.value = targetId;
+    aoTrocarEmpresaWhiteLabelAdmin(targetId);
+  } catch (err) {
+    console.error('❌ [WhiteLabel Admin Init Error]:', err);
+    if (select) select.innerHTML = '<option value="">Erro ao carregar empresas</option>';
+  }
+}
+
+async function aoTrocarEmpresaWhiteLabelAdmin(empresaId) {
+  if (!empresaId) return;
+  empresaSelecionadaWlId = empresaId;
+  await carregarWhiteLabelDoCliente(empresaId);
+}
+
+function abrirPortalComoEmpresaAdmin() {
+  const empId = empresaSelecionadaWlId || document.getElementById('wl-admin-empresa-select')?.value;
+  if (!empId) {
+    alert('Selecione uma empresa cliente primeiro.');
+    return;
+  }
+  const url = `/vitacare/portal?empresa_id=${encodeURIComponent(empId)}`;
+  window.open(url, '_blank', 'noopener');
+}
 
 async function carregarWhiteLabelDoCliente(empresaId) {
   if (!empresaId) return;
@@ -3326,9 +3392,10 @@ function atualizarPreviewWhiteLabel() {
     statusLabel.className = isAtivo ? 'text-xs font-bold text-[#0071e3]' : 'text-xs font-bold text-[#86868b]';
   }
 
-  const nomeMarca = (document.getElementById('wl-nome-marca')?.value || '').trim() || 
-    (clienteDetalhesAtivo?.empresa?.nome_fantasia || clienteDetalhesAtivo?.empresa?.razao_social || 'VitaCare Ocupacional');
-  
+  const empAtual = listaEmpresasWhiteLabelAdmin.find(e => String(e.id) === String(empresaSelecionadaWlId));
+  const fallbackNome = empAtual?.nome_fantasia || empAtual?.razao_social || 'VitaCare Ocupacional';
+
+  const nomeMarca = (document.getElementById('wl-nome-marca')?.value || '').trim() || fallbackNome;
   const logoUrl = (document.getElementById('wl-logo-url')?.value || '').trim();
   const corPrimaria = document.getElementById('wl-cor-primaria')?.value || '#0071e3';
   const mensagem = (document.getElementById('wl-mensagem-portal')?.value || '').trim() || 'Painel de Gestão Ocupacional & ASOs';
@@ -3383,8 +3450,11 @@ function aplicarPresetCor(cor) {
 }
 
 async function salvarConfiguracaoWhiteLabel() {
-  if (!clienteDetalhesAtivo?.empresa?.id) return;
-  const empresaId = clienteDetalhesAtivo.empresa.id;
+  const empresaId = empresaSelecionadaWlId || document.getElementById('wl-admin-empresa-select')?.value;
+  if (!empresaId) {
+    alert('Selecione uma empresa cliente para salvar.');
+    return;
+  }
 
   const isAtivo = document.getElementById('wl-ativo-toggle')?.checked || false;
   const nomeMarca = (document.getElementById('wl-nome-marca')?.value || '').trim();
@@ -3416,8 +3486,17 @@ async function salvarConfiguracaoWhiteLabel() {
     const data = await res.json();
     cacheWhiteLabelAtivo = data.empresa;
 
+    const emp = listaEmpresasWhiteLabelAdmin.find(e => String(e.id) === String(empresaId));
+    if (emp) {
+      emp.white_label_ativo = isAtivo;
+      emp.nome_marca = nomeMarca;
+      emp.logo_url = logoUrl;
+      emp.cor_primaria = corPrimaria;
+    }
+
     if (feedback) {
       feedback.textContent = '✅ Identidade visual salva com sucesso!';
+      feedback.className = 'text-xs text-emerald-600 font-semibold';
       feedback.classList.remove('hidden');
       setTimeout(() => feedback.classList.add('hidden'), 4000);
     }
