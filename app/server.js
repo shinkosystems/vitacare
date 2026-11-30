@@ -5797,6 +5797,12 @@ function normalizarNomeComparacao(s) {
     .trim();
 }
 
+function juntarCaminhoBuf(base, seg) {
+  const b1 = Buffer.isBuffer(base) ? base : Buffer.from(base);
+  const b2 = Buffer.isBuffer(seg) ? seg : Buffer.from(seg);
+  return Buffer.concat([b1, Buffer.from(path.sep), b2]);
+}
+
 function resolverCaminhoDellSeguro(raiz, subpath = '') {
   if (!DELL_RAIZES_PERMITIDAS.includes(raiz)) return null;
   const baseDir = path.resolve(DELL_MOUNT_ROOT, raiz);
@@ -5811,23 +5817,31 @@ function resolverCaminhoDellSeguro(raiz, subpath = '') {
   // Se o caminho exato UTF-8 não existir (ex: pasta com acento em Latin-1 no CIFS), resolve segmento a segmento
   if (cleanSub && !fs.existsSync(fullPath) && fs.existsSync(baseDir)) {
     const segs = cleanSub.split('/').filter(Boolean);
-    let atual = baseDir;
+    let atualBuf = Buffer.from(baseDir);
     let encontrou = true;
     for (const seg of segs) {
-      const direto = path.join(atual, seg);
-      if (fs.existsSync(direto)) {
-        atual = direto;
+      // 1. Tentar direto como UTF-8
+      const diretoUtf8 = juntarCaminhoBuf(atualBuf, Buffer.from(seg, 'utf8'));
+      if (fs.existsSync(diretoUtf8)) {
+        atualBuf = diretoUtf8;
         continue;
       }
+      // 2. Tentar direto como Latin-1
+      const diretoLatin1 = juntarCaminhoBuf(atualBuf, Buffer.from(seg, 'latin1'));
+      if (fs.existsSync(diretoLatin1)) {
+        atualBuf = diretoLatin1;
+        continue;
+      }
+      // 3. Varrer readdirSync em Buffer buscando por correspondência decodificada ou normalizada
       try {
-        const rawList = fs.readdirSync(atual, { encoding: 'buffer' });
+        const rawList = fs.readdirSync(atualBuf, { encoding: 'buffer' });
         const alvoNorm = normalizarNomeComparacao(seg);
         const matchBuf = rawList.find(b => {
           const dec = decodificarNomeCifs(b);
           return dec === seg || normalizarNomeComparacao(dec) === alvoNorm;
         });
         if (matchBuf) {
-          atual = Buffer.concat([Buffer.from(atual + path.sep), matchBuf]);
+          atualBuf = juntarCaminhoBuf(atualBuf, matchBuf);
         } else {
           encontrou = false;
           break;
@@ -5837,8 +5851,8 @@ function resolverCaminhoDellSeguro(raiz, subpath = '') {
         break;
       }
     }
-    if (encontrou) {
-      fullPath = atual;
+    if (encontrou && fs.existsSync(atualBuf)) {
+      fullPath = atualBuf;
     }
   }
 
@@ -5947,8 +5961,9 @@ app.get('/api/arquivos/dell/visualizar', authMiddleware, async (req, res) => {
       return res.status(404).json({ error: 'Arquivo não encontrado no Servidor Dell.' });
     }
     const nome = path.basename(resolved.cleanSub);
+    const asciiNome = nome.replace(/[^\x20-\x7E]/g, '_').replace(/["\\]/g, '_');
     res.setHeader('Content-Type', mimePorExtensao(nome));
-    res.setHeader('Content-Disposition', `inline; filename="${encodeURIComponent(nome)}"`);
+    res.setHeader('Content-Disposition', `inline; filename="${asciiNome}"; filename*=UTF-8''${encodeURIComponent(nome)}`);
     fs.createReadStream(resolved.fullPath).pipe(res);
   } catch (err) {
     console.error('[Dell SMB Preview Error]:', err.message);
@@ -5969,8 +5984,9 @@ app.get('/api/arquivos/dell/download', authMiddleware, async (req, res) => {
       return res.status(404).json({ error: 'Arquivo não encontrado no Servidor Dell.' });
     }
     const nome = path.basename(resolved.cleanSub);
+    const asciiNome = nome.replace(/[^\x20-\x7E]/g, '_').replace(/["\\]/g, '_');
     res.setHeader('Content-Type', mimePorExtensao(nome));
-    res.setHeader('Content-Disposition', `attachment; filename="${encodeURIComponent(nome)}"`);
+    res.setHeader('Content-Disposition', `attachment; filename="${asciiNome}"; filename*=UTF-8''${encodeURIComponent(nome)}`);
     fs.createReadStream(resolved.fullPath).pipe(res);
   } catch (err) {
     console.error('[Dell SMB Download Error]:', err.message);

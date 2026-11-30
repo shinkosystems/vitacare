@@ -48,18 +48,35 @@
   // VISUALIZAR INLINE (abre PDF/imagem em nova aba autenticado via Blob URL)
   // ----------------------------------------------------------------------------
   async function visualizarArquivoDell(raiz, subpath) {
+    const win = window.open('about:blank', '_blank');
+    if (win) {
+      try {
+        win.document.write('<p style="font-family:system-ui,-apple-system,sans-serif;padding:32px;color:#86868b;font-size:14px;">Carregando visualização do Servidor Dell via VPN...</p>');
+      } catch (_) {}
+    }
     try {
       const url = `/vitacare/api/arquivos/dell/visualizar?raiz=${encodeURIComponent(raiz)}&subpath=${encodeURIComponent(subpath)}`;
       const resp = await fetch(url, { headers: headersAuth() });
       if (!resp.ok) {
-        notificar('Não foi possível abrir o arquivo no Servidor Dell.', 'error');
+        if (win) win.close();
+        let errMsg = 'Não foi possível abrir o arquivo no Servidor Dell.';
+        try {
+          const errData = await resp.json();
+          if (errData.error) errMsg = errData.error;
+        } catch (_) {}
+        notificar(errMsg, 'error');
         return;
       }
       const blob = await resp.blob();
       const blobUrl = URL.createObjectURL(blob);
-      window.open(blobUrl, '_blank', 'noopener');
-      setTimeout(() => URL.revokeObjectURL(blobUrl), 60000);
+      if (win) {
+        win.location.href = blobUrl;
+      } else {
+        window.open(blobUrl, '_blank', 'noopener');
+      }
+      setTimeout(() => URL.revokeObjectURL(blobUrl), 120000);
     } catch (_) {
+      if (win) win.close();
       notificar('Falha ao visualizar arquivo via VPN.', 'error');
     }
   }
@@ -69,7 +86,12 @@
       const url = `/vitacare/api/arquivos/dell/download?raiz=${encodeURIComponent(raiz)}&subpath=${encodeURIComponent(subpath)}`;
       const resp = await fetch(url, { headers: headersAuth() });
       if (!resp.ok) {
-        notificar('Erro ao baixar arquivo do Servidor Dell.', 'error');
+        let errMsg = 'Erro ao baixar arquivo do Servidor Dell.';
+        try {
+          const errData = await resp.json();
+          if (errData.error) errMsg = errData.error;
+        } catch (_) {}
+        notificar(errMsg, 'error');
         return;
       }
       const blob = await resp.blob();
