@@ -79,6 +79,9 @@ let conversasCache = [];
 
 // Inicialização
 document.addEventListener('DOMContentLoaded', () => {
+  // Carrega a identidade White Label da Contratante (aplica logo, título e cores)
+  carregarWhiteLabelPlataforma();
+
   if (token && usuario) {
     iniciarApp();
   } else {
@@ -2486,7 +2489,7 @@ function trocarAbaAdmin(aba) {
     if (btnWl) btnWl.className = deskOn;
     if (mBtnWl) mBtnWl.className = mobOn;
     subWl?.classList.remove('hidden');
-    inicializarWhiteLabelAdmin();
+    carregarWhiteLabelPlataforma();
   } else {
     if (btnUsers) btnUsers.className = deskOn;
     if (mBtnUsers) mBtnUsers.className = mobOn;
@@ -3284,218 +3287,189 @@ function trocarAbaClienteDetalhe(aba) {
 }
 
 // ------------------------------------------------------------------------------
-// GESTÃO WHITE LABEL & MARCAS MULTITENANT (ADMIN & MÉTRICAS)
+// WHITE LABEL DA EMPRESA CONTRATANTE (IDENTIDADE VISUAL DA PLATAFORMA)
 // ------------------------------------------------------------------------------
-let listaEmpresasWhiteLabelAdmin = [];
-let empresaSelecionadaWlId = null;
-let cacheWhiteLabelAtivo = null;
+let configWhiteLabelPlataforma = null;
 
-async function inicializarWhiteLabelAdmin() {
-  const select = document.getElementById('wl-admin-empresa-select');
-  if (!select) return;
-
+async function carregarWhiteLabelPlataforma() {
   try {
-    const token = localStorage.getItem('vitacare_token');
-    const res = await fetch(`${API_BASE}/api/clientes`, {
-      headers: { 'Authorization': `Bearer ${token}` }
-    });
-    if (!res.ok) throw new Error('Não foi possível listar as empresas');
-    const data = await res.json();
-    listaEmpresasWhiteLabelAdmin = (data.clientes || data || []).sort((a, b) => {
-      const nomeA = (a.nome_fantasia || a.razao_social || '').toUpperCase();
-      const nomeB = (b.nome_fantasia || b.razao_social || '').toUpperCase();
-      return nomeA.localeCompare(nomeB, 'pt-BR');
-    });
+    const res = await fetch(`${API_BASE}/api/plataforma/white-label`);
+    if (!res.ok) return;
+    const cfg = await res.json();
+    configWhiteLabelPlataforma = cfg;
 
-    if (listaEmpresasWhiteLabelAdmin.length === 0) {
-      select.innerHTML = '<option value="">Nenhuma empresa cadastrada</option>';
-      return;
-    }
+    aplicarWhiteLabelNaInterface(cfg);
 
-    select.innerHTML = listaEmpresasWhiteLabelAdmin.map(emp => {
-      const nome = emp.nome_fantasia || emp.razao_social || `Empresa #${emp.id}`;
-      const cnpj = emp.cnpj ? ` (${emp.cnpj})` : '';
-      const badgeWl = emp.white_label_ativo ? ' ★ [Personalizada]' : '';
-      return `<option value="${emp.id}">${escapeHTML(nome + cnpj + badgeWl)}</option>`;
-    }).join('');
+    // Preenche o formulário da aba Admin se os inputs existirem
+    const elNome = document.getElementById('wl-plat-nome');
+    if (elNome) elNome.value = cfg.nome_plataforma || 'VitaCare Ocupacional';
 
-    const targetId = empresaSelecionadaWlId && listaEmpresasWhiteLabelAdmin.some(e => String(e.id) === String(empresaSelecionadaWlId))
-      ? empresaSelecionadaWlId
-      : listaEmpresasWhiteLabelAdmin[0].id;
+    const elSlogan = document.getElementById('wl-plat-slogan');
+    if (elSlogan) elSlogan.value = cfg.slogan || '';
 
-    select.value = targetId;
-    aoTrocarEmpresaWhiteLabelAdmin(targetId);
+    const elRazao = document.getElementById('wl-plat-razao');
+    if (elRazao) elRazao.value = cfg.razao_social || '';
+
+    const elCnpj = document.getElementById('wl-plat-cnpj');
+    if (elCnpj) elCnpj.value = cfg.cnpj || '';
+
+    const elLogo = document.getElementById('wl-plat-logo');
+    if (elLogo) elLogo.value = cfg.logo_url || 'img/logo-vitacare.png';
+
+    const elCorPrim = document.getElementById('wl-plat-cor-primaria');
+    if (elCorPrim) elCorPrim.value = cfg.cor_primaria || '#0071e3';
+
+    const elCorPrimHex = document.getElementById('wl-plat-cor-primaria-hex');
+    if (elCorPrimHex) elCorPrimHex.value = (cfg.cor_primaria || '#0071e3').toUpperCase();
+
+    const elEmail = document.getElementById('wl-plat-email');
+    if (elEmail) elEmail.value = cfg.email_suporte || '';
+
+    const elTel = document.getElementById('wl-plat-telefone');
+    if (elTel) elTel.value = cfg.telefone_suporte || '';
+
+    const elRodape = document.getElementById('wl-plat-rodape');
+    if (elRodape) elRodape.value = cfg.texto_rodape || '';
+
+    atualizarPreviewWhiteLabelPlataforma();
   } catch (err) {
-    console.error('❌ [WhiteLabel Admin Init Error]:', err);
-    if (select) select.innerHTML = '<option value="">Erro ao carregar empresas</option>';
+    console.warn('[WhiteLabel Plataforma Load Warning]:', err.message);
   }
 }
 
-async function aoTrocarEmpresaWhiteLabelAdmin(empresaId) {
-  if (!empresaId) return;
-  empresaSelecionadaWlId = empresaId;
-  await carregarWhiteLabelDoCliente(empresaId);
+function aplicarWhiteLabelNaInterface(cfg) {
+  if (!cfg) return;
+
+  const nome = cfg.nome_plataforma || 'VitaCare Ocupacional';
+  const slogan = cfg.slogan || 'Central Multiatendente & Gestão Integrada de SST';
+  const logoUrl = cfg.logo_url || 'img/logo-vitacare.png';
+  const corPrimaria = cfg.cor_primaria || '#0071e3';
+
+  // 1. Atualizar Título do Navegador
+  document.title = `${nome} — ${slogan}`;
+
+  // 2. Atualizar Logotipos no Topbar, Drawer e Login
+  document.querySelectorAll('.brand-logo-img').forEach(img => {
+    img.src = logoUrl;
+    img.alt = nome;
+  });
+
+  // 3. Atualizar Nomes da Marca
+  document.querySelectorAll('.brand-name-text').forEach(el => {
+    el.textContent = nome;
+  });
+
+  // 4. Atualizar Rodapé da Sidebar
+  const elFooter = document.getElementById('sidebar-brand-footer');
+  if (elFooter && cfg.texto_rodape) {
+    elFooter.textContent = cfg.texto_rodape;
+  }
+
+  // 5. Aplicar Cor Primária via CSS Variable
+  document.documentElement.style.setProperty('--cor-primaria-plataforma', corPrimaria);
 }
 
-function abrirPortalComoEmpresaAdmin() {
-  const empId = empresaSelecionadaWlId || document.getElementById('wl-admin-empresa-select')?.value;
-  if (!empId) {
-    alert('Selecione uma empresa cliente primeiro.');
-    return;
-  }
-  const url = `/vitacare/portal?empresa_id=${encodeURIComponent(empId)}`;
-  window.open(url, '_blank', 'noopener');
-}
+function atualizarPreviewWhiteLabelPlataforma() {
+  const nome = (document.getElementById('wl-plat-nome')?.value || '').trim() || 'VitaCare Ocupacional';
+  const slogan = (document.getElementById('wl-plat-slogan')?.value || '').trim() || 'Central Multiatendente & Gestão Integrada de SST';
+  const logoUrl = (document.getElementById('wl-plat-logo')?.value || '').trim() || 'img/logo-vitacare.png';
+  const corPrimaria = document.getElementById('wl-plat-cor-primaria')?.value || '#0071e3';
+  const rodape = (document.getElementById('wl-plat-rodape')?.value || '').trim() || 'VitaCare Ocupacional • Todos os direitos reservados';
 
-async function carregarWhiteLabelDoCliente(empresaId) {
-  if (!empresaId) return;
-  try {
-    const token = localStorage.getItem('vitacare_token');
-    const res = await fetch(`${API_BASE}/api/empresas/${empresaId}/white-label`, {
-      headers: { 'Authorization': `Bearer ${token}` }
-    });
-    if (!res.ok) throw new Error('Não foi possível carregar dados de White Label');
-    const data = await res.json();
-    cacheWhiteLabelAtivo = data;
-
-    const elAtivo = document.getElementById('wl-ativo-toggle');
-    if (elAtivo) elAtivo.checked = Boolean(data.white_label_ativo);
-
-    const elNome = document.getElementById('wl-nome-marca');
-    if (elNome) elNome.value = data.nome_marca || data.nome_fantasia || data.razao_social || '';
-
-    const elLogo = document.getElementById('wl-logo-url');
-    if (elLogo) elLogo.value = data.logo_url || '';
-
-    const elCor = document.getElementById('wl-cor-primaria');
-    if (elCor) elCor.value = data.cor_primaria || '#0071e3';
-
-    const elHex = document.getElementById('wl-cor-primaria-hex');
-    if (elHex) elHex.value = (data.cor_primaria || '#0071e3').toUpperCase();
-
-    const elMsg = document.getElementById('wl-mensagem-portal');
-    if (elMsg) elMsg.value = data.mensagem_portal || '';
-
-    atualizarPreviewWhiteLabel();
-  } catch (err) {
-    console.error('❌ [WhiteLabel Load Error]:', err);
-  }
-}
-
-function atualizarPreviewWhiteLabel() {
-  const elAtivo = document.getElementById('wl-ativo-toggle');
-  const isAtivo = elAtivo ? elAtivo.checked : false;
-
-  const statusLabel = document.getElementById('wl-status-label');
-  if (statusLabel) {
-    statusLabel.textContent = isAtivo ? 'Personalizado (Ativo)' : 'Padrão VitaCare';
-    statusLabel.className = isAtivo ? 'text-xs font-bold text-[#0071e3]' : 'text-xs font-bold text-[#86868b]';
+  // Preview Mini Logo
+  const imgLogo = document.getElementById('preview-plat-logo-img');
+  if (imgLogo) {
+    imgLogo.src = logoUrl;
+    imgLogo.alt = nome;
   }
 
-  const empAtual = listaEmpresasWhiteLabelAdmin.find(e => String(e.id) === String(empresaSelecionadaWlId));
-  const fallbackNome = empAtual?.nome_fantasia || empAtual?.razao_social || 'VitaCare Ocupacional';
+  // Preview Títulos e Textos
+  const elTitCentral = document.getElementById('preview-plat-titulo-central');
+  if (elTitCentral) elTitCentral.textContent = nome;
 
-  const nomeMarca = (document.getElementById('wl-nome-marca')?.value || '').trim() || fallbackNome;
-  const logoUrl = (document.getElementById('wl-logo-url')?.value || '').trim();
-  const corPrimaria = document.getElementById('wl-cor-primaria')?.value || '#0071e3';
-  const mensagem = (document.getElementById('wl-mensagem-portal')?.value || '').trim() || 'Painel de Gestão Ocupacional & ASOs';
+  const elSlogCentral = document.getElementById('preview-plat-slogan-central');
+  if (elSlogCentral) elSlogCentral.textContent = slogan;
 
-  // Atualiza Mini Navbar
-  const previewTitulo = document.getElementById('preview-wl-titulo');
-  if (previewTitulo) previewTitulo.textContent = isAtivo ? nomeMarca : 'VitaCare Ocupacional';
+  const elRodCentral = document.getElementById('preview-plat-rodape-central');
+  if (elRodCentral) elRodCentral.textContent = rodape;
 
-  const previewLogoBox = document.getElementById('preview-wl-logo-box');
-  if (previewLogoBox) {
-    if (isAtivo && logoUrl) {
-      previewLogoBox.innerHTML = `<img src="${escapeHTML(logoUrl)}" alt="Logo" class="w-full h-full object-contain p-0.5" onerror="this.parentElement.innerHTML='<span>${obterIniciais(nomeMarca)}</span>'">`;
-    } else {
-      previewLogoBox.innerHTML = `<span>${obterIniciais(isAtivo ? nomeMarca : 'VC')}</span>`;
-      previewLogoBox.style.color = isAtivo ? corPrimaria : '#0071e3';
-    }
-  }
+  // Preview Cores
+  const elItemAtivo = document.getElementById('preview-plat-item-ativo');
+  if (elItemAtivo) elItemAtivo.style.backgroundColor = corPrimaria;
 
-  // Atualiza Mini Mensagem
-  const previewMsg = document.getElementById('preview-wl-msg');
-  if (previewMsg) previewMsg.textContent = mensagem;
-
-  // Atualiza Botão com a cor selecionada
-  const previewBtn = document.getElementById('preview-wl-btn');
-  if (previewBtn) {
-    previewBtn.style.backgroundColor = isAtivo ? corPrimaria : '#0071e3';
-  }
+  const elBtnAcao = document.getElementById('preview-plat-btn-acao');
+  if (elBtnAcao) elBtnAcao.style.backgroundColor = corPrimaria;
 
   if (window.feather) feather.replace();
 }
 
-function sincronizarCorPicker(cor) {
-  const hexInput = document.getElementById('wl-cor-primaria-hex');
+function sincronizarCorPlataformaPicker(cor) {
+  const hexInput = document.getElementById('wl-plat-cor-primaria-hex');
   if (hexInput) hexInput.value = (cor || '#0071e3').toUpperCase();
-  atualizarPreviewWhiteLabel();
+  atualizarPreviewWhiteLabelPlataforma();
 }
 
-function sincronizarCorHex(hex) {
+function sincronizarCorPlataformaHex(hex) {
   if (/^#[0-9A-Fa-f]{6}$/.test(hex.trim())) {
-    const colorPicker = document.getElementById('wl-cor-primaria');
+    const colorPicker = document.getElementById('wl-plat-cor-primaria');
     if (colorPicker) colorPicker.value = hex.trim();
-    atualizarPreviewWhiteLabel();
+    atualizarPreviewWhiteLabelPlataforma();
   }
 }
 
-function aplicarPresetCor(cor) {
-  const colorPicker = document.getElementById('wl-cor-primaria');
+function aplicarPresetCorPlataforma(cor) {
+  const colorPicker = document.getElementById('wl-plat-cor-primaria');
   if (colorPicker) colorPicker.value = cor;
-  const hexInput = document.getElementById('wl-cor-primaria-hex');
+  const hexInput = document.getElementById('wl-plat-cor-primaria-hex');
   if (hexInput) hexInput.value = cor.toUpperCase();
-  atualizarPreviewWhiteLabel();
+  atualizarPreviewWhiteLabelPlataforma();
 }
 
-async function salvarConfiguracaoWhiteLabel() {
-  const empresaId = empresaSelecionadaWlId || document.getElementById('wl-admin-empresa-select')?.value;
-  if (!empresaId) {
-    alert('Selecione uma empresa cliente para salvar.');
-    return;
-  }
+async function salvarConfiguracaoWhiteLabelPlataforma() {
+  const nome = (document.getElementById('wl-plat-nome')?.value || '').trim() || 'VitaCare Ocupacional';
+  const slogan = (document.getElementById('wl-plat-slogan')?.value || '').trim();
+  const razao = (document.getElementById('wl-plat-razao')?.value || '').trim();
+  const cnpj = (document.getElementById('wl-plat-cnpj')?.value || '').trim();
+  const logoUrl = (document.getElementById('wl-plat-logo')?.value || '').trim() || 'img/logo-vitacare.png';
+  const corPrimaria = document.getElementById('wl-plat-cor-primaria')?.value || '#0071e3';
+  const email = (document.getElementById('wl-plat-email')?.value || '').trim();
+  const tel = (document.getElementById('wl-plat-telefone')?.value || '').trim();
+  const rodape = (document.getElementById('wl-plat-rodape')?.value || '').trim();
 
-  const isAtivo = document.getElementById('wl-ativo-toggle')?.checked || false;
-  const nomeMarca = (document.getElementById('wl-nome-marca')?.value || '').trim();
-  const logoUrl = (document.getElementById('wl-logo-url')?.value || '').trim();
-  const corPrimaria = document.getElementById('wl-cor-primaria')?.value || '#0071e3';
-  const mensagem = (document.getElementById('wl-mensagem-portal')?.value || '').trim();
-
-  const feedback = document.getElementById('wl-feedback-msg');
+  const feedback = document.getElementById('wl-plat-feedback-msg');
 
   try {
     const token = localStorage.getItem('vitacare_token');
-    const res = await fetch(`${API_BASE}/api/empresas/${empresaId}/white-label`, {
+    const res = await fetch(`${API_BASE}/api/plataforma/white-label`, {
       method: 'PUT',
       headers: {
         'Content-Type': 'application/json',
         'Authorization': `Bearer ${token}`
       },
       body: JSON.stringify({
-        white_label_ativo: isAtivo,
-        nome_marca: nomeMarca,
+        nome_plataforma: nome,
+        slogan,
+        razao_social: razao,
+        cnpj,
         logo_url: logoUrl,
         cor_primaria: corPrimaria,
         cor_secundaria: '#f5f5f7',
-        mensagem_portal: mensagem
+        cor_accent: '#f89301',
+        email_suporte: email,
+        telefone_suporte: tel,
+        texto_rodape: rodape
       })
     });
 
-    if (!res.ok) throw new Error('Falha ao salvar configurações');
+    if (!res.ok) throw new Error('Falha ao salvar identidade da plataforma');
     const data = await res.json();
-    cacheWhiteLabelAtivo = data.empresa;
+    configWhiteLabelPlataforma = data.config;
 
-    const emp = listaEmpresasWhiteLabelAdmin.find(e => String(e.id) === String(empresaId));
-    if (emp) {
-      emp.white_label_ativo = isAtivo;
-      emp.nome_marca = nomeMarca;
-      emp.logo_url = logoUrl;
-      emp.cor_primaria = corPrimaria;
-    }
+    // Aplica imediatamente em todos os elementos da página
+    aplicarWhiteLabelNaInterface(data.config);
 
     if (feedback) {
-      feedback.textContent = '✅ Identidade visual salva com sucesso!';
+      feedback.textContent = '✅ Identidade visual da plataforma salva com sucesso!';
       feedback.className = 'text-xs text-emerald-600 font-semibold';
       feedback.classList.remove('hidden');
       setTimeout(() => feedback.classList.add('hidden'), 4000);
@@ -3507,6 +3481,57 @@ async function salvarConfiguracaoWhiteLabel() {
       feedback.classList.remove('hidden');
     }
   }
+}
+
+async function restaurarPadraoVitaCare() {
+  if (!confirm('Deseja restaurar as cores e logotipo padrão da VitaCare Ocupacional?')) return;
+
+  const padrao = {
+    nome_plataforma: 'VitaCare Ocupacional',
+    slogan: 'Central Multiatendente & Gestão Integrada de SST',
+    razao_social: 'VitaCare Medicina e Segurança Ocupacional Ltda',
+    cnpj: '37.960.400/0001-59',
+    logo_url: 'img/logo-vitacare.png',
+    cor_primaria: '#0071e3',
+    cor_secundaria: '#f5f5f7',
+    cor_accent: '#f89301',
+    email_suporte: 'suporte@vitacare.com.br',
+    telefone_suporte: '(11) 4002-8922',
+    texto_rodape: 'VitaCare Ocupacional • Todos os direitos reservados'
+  };
+
+  const elNome = document.getElementById('wl-plat-nome');
+  if (elNome) elNome.value = padrao.nome_plataforma;
+
+  const elSlogan = document.getElementById('wl-plat-slogan');
+  if (elSlogan) elSlogan.value = padrao.slogan;
+
+  const elRazao = document.getElementById('wl-plat-razao');
+  if (elRazao) elRazao.value = padrao.razao_social;
+
+  const elCnpj = document.getElementById('wl-plat-cnpj');
+  if (elCnpj) elCnpj.value = padrao.cnpj;
+
+  const elLogo = document.getElementById('wl-plat-logo');
+  if (elLogo) elLogo.value = padrao.logo_url;
+
+  const elCorPrim = document.getElementById('wl-plat-cor-primaria');
+  if (elCorPrim) elCorPrim.value = padrao.cor_primaria;
+
+  const elCorPrimHex = document.getElementById('wl-plat-cor-primaria-hex');
+  if (elCorPrimHex) elCorPrimHex.value = padrao.cor_primaria.toUpperCase();
+
+  const elEmail = document.getElementById('wl-plat-email');
+  if (elEmail) elEmail.value = padrao.email_suporte;
+
+  const elTel = document.getElementById('wl-plat-telefone');
+  if (elTel) elTel.value = padrao.telefone_suporte;
+
+  const elRodape = document.getElementById('wl-plat-rodape');
+  if (elRodape) elRodape.value = padrao.texto_rodape;
+
+  atualizarPreviewWhiteLabelPlataforma();
+  await salvarConfiguracaoWhiteLabelPlataforma();
 }
 
 function renderizarDetalhesLaudos(laudos) {

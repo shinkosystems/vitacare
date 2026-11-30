@@ -74,7 +74,7 @@
       
       <!-- Logotipo Oficial VitaCare -->
       <div class="flex justify-center mb-6">
-        <img src="img/logo-vitacare.png" alt="VitaCare Ocupacional" class="h-14 w-auto object-contain">
+        <img src="img/logo-vitacare.png" alt="VitaCare Ocupacional" class="h-14 w-auto object-contain brand-logo-img">
       </div>
 
       <div class="text-center mb-8">
@@ -136,7 +136,7 @@
         </button>
         <button type="button" onclick="irParaInicio()" title="Voltar para o início"
           class="flex items-center cursor-pointer hover:opacity-80 active:scale-95 transition shrink-0 focus:outline-none">
-          <img src="img/logo-vitacare.png" alt="VitaCare" class="h-6 sm:h-7 w-auto object-contain">
+          <img src="img/logo-vitacare.png" alt="VitaCare" class="h-6 sm:h-7 w-auto object-contain brand-logo-img">
         </button>
         <div class="h-4 w-px bg-[#e5e5ea] hidden sm:block"></div>
         <span class="text-[10px] sm:text-xs font-semibold px-2 py-0.5 sm:px-2.5 sm:py-1 rounded-full bg-blue-50 text-[#0071e3] border border-blue-200/60 flex items-center gap-1.5 shrink-0 truncate max-w-[160px] sm:max-w-none">
@@ -183,7 +183,7 @@
 
         <!-- Cabeçalho do Drawer (apenas Tablet & Mobile) -->
         <div class="h-14 px-4 border-b border-[#e5e5ea] flex items-center justify-between lg:hidden shrink-0">
-          <img src="img/logo-vitacare.png" alt="VitaCare" class="h-6 w-auto object-contain">
+          <img src="img/logo-vitacare.png" alt="VitaCare" class="h-6 w-auto object-contain brand-logo-img">
           <button type="button" onclick="fecharMenuLateral()" aria-label="Fechar menu"
             class="p-1.5 rounded-xl text-[#86868b] hover:text-[#1d1d1f] hover:bg-[#ebebed] transition">
             <i data-feather="x" class="w-4 h-4"></i>
@@ -270,7 +270,7 @@
         <!-- Rodapé Sutil da Sidebar -->
         <div class="px-4 py-3 border-t border-[#e5e5ea]/80 flex items-center gap-2 shrink-0">
           <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 shrink-0"></span>
-          <span class="text-[10px] text-[#86868b] font-medium truncate">Shinkō Systems • Nuvem Soberana</span>
+          <span id="sidebar-brand-footer" class="text-[10px] text-[#86868b] font-medium truncate">Shinkō Systems • Nuvem Soberana</span>
         </div>
       </aside>
 
@@ -1484,98 +1484,96 @@
 
       </div>
 
-      <!-- Conteúdo da Aba White Label & Marca Multitenant -->
+      <!-- Conteúdo da Aba White Label & Marca da Empresa Contratante -->
       <div id="admin-subview-whitelabel" class="flex-1 overflow-y-auto p-3.5 sm:p-6 pb-24 md:pb-6 space-y-6 hidden">
         
-        <!-- Header & Seletor de Empresa Cliente -->
+        <!-- Header da Identidade Visual da Plataforma Contratante -->
         <div class="bg-white rounded-3xl border border-[#e5e5ea] p-5 sm:p-6 shadow-xs space-y-4">
-          <div class="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-[#f2f2f7] pb-4">
+          <div class="flex flex-col md:flex-row md:items-center justify-between gap-4">
             <div class="flex items-center gap-3">
               <div class="w-10 h-10 rounded-2xl bg-indigo-50 text-indigo-600 border border-indigo-200/60 flex items-center justify-center shadow-2xs shrink-0">
                 <i data-feather="palette" class="w-5 h-5"></i>
               </div>
               <div>
                 <h3 class="text-sm sm:text-base font-bold text-[#1d1d1f] flex items-center gap-2">
-                  <span>Gestão White Label & Marcas Multitenant</span>
+                  <span>Identidade Visual da Empresa Contratante</span>
+                  <span class="text-[10px] px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 font-semibold border border-emerald-200/60">White Label Ativo</span>
                 </h3>
                 <p class="text-xs text-[#86868b] mt-0.5">
-                  Personalize o logotipo, paleta de cores e mensagens de boas-vindas para cada empresa-cliente da VitaCare.
+                  Configure o logotipo, paleta de cores institucional e dados da sua empresa. A plataforma inteira (menus, cabeçalho e tela de login) refletirá a sua marca corporativa.
                 </p>
               </div>
             </div>
 
-            <!-- Botão de Acesso Rápido ao Portal -->
+            <!-- Botão de Restaurar Padrão -->
             <div class="flex items-center gap-2">
-              <button type="button" onclick="abrirPortalComoEmpresaAdmin()"
-                id="wl-admin-btn-portal"
-                class="px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-semibold flex items-center gap-2 transition active:scale-95 shadow-2xs">
-                <i data-feather="external-link" class="w-3.5 h-3.5 text-[#0071e3]"></i>
-                <span>Abrir Portal do Cliente RH</span>
+              <button type="button" onclick="restaurarPadraoVitaCare()"
+                class="px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold flex items-center gap-1.5 transition active:scale-95 shadow-2xs">
+                <i data-feather="rotate-ccw" class="w-3.5 h-3.5"></i>
+                <span>Restaurar Padrão VitaCare</span>
               </button>
-            </div>
-          </div>
-
-          <!-- Seletor de Empresa Cliente -->
-          <div class="grid grid-cols-1 md:grid-cols-12 gap-3 items-center">
-            <div class="md:col-span-8">
-              <label class="block text-xs font-semibold text-slate-700 mb-1">Selecione a Empresa Cliente para Configurar:</label>
-              <div class="relative">
-                <select id="wl-admin-empresa-select" onchange="aoTrocarEmpresaWhiteLabelAdmin(this.value)"
-                  class="w-full px-3.5 py-2.5 bg-[#fbfbfd] border border-[#d2d2d7] rounded-xl text-xs font-medium text-[#1d1d1f] focus:outline-none focus:border-[#0071e3] transition shadow-2xs">
-                  <option value="">Carregando empresas...</option>
-                </select>
-              </div>
-            </div>
-
-            <div class="md:col-span-4 flex items-center md:justify-end gap-2 pt-2 md:pt-5">
-              <label class="text-xs font-semibold text-slate-700">Status White Label:</label>
-              <label class="relative inline-flex items-center cursor-pointer">
-                <input type="checkbox" id="wl-ativo-toggle" onchange="atualizarPreviewWhiteLabel()" class="sr-only peer">
-                <div class="w-11 h-6 bg-slate-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-[#0071e3]"></div>
-              </label>
-              <span id="wl-status-label" class="text-xs font-bold text-[#86868b]">Padrão VitaCare</span>
             </div>
           </div>
         </div>
 
-        <!-- Grid de Configurações e Live Preview -->
+        <!-- Grid de Configurações e Live Preview da Plataforma -->
         <div class="bg-white rounded-3xl border border-[#e5e5ea] p-5 sm:p-6 shadow-xs">
           <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
             
             <!-- Coluna Esquerda: Formulário de Configuração (7 colunas) -->
             <div class="lg:col-span-7 space-y-4">
               
-              <!-- Nome da Marca / Título do Portal -->
+              <!-- Nome da Plataforma / Marca da Contratante -->
               <div>
-                <label class="block text-xs font-semibold text-slate-700 mb-1">Nome de Exibição da Marca / Portal</label>
-                <input type="text" id="wl-nome-marca" placeholder="Ex: Portal SST — Construtora Alfa"
-                  oninput="atualizarPreviewWhiteLabel()"
+                <label class="block text-xs font-semibold text-slate-700 mb-1">Nome da Empresa Contratante / Plataforma</label>
+                <input type="text" id="wl-plat-nome" placeholder="Ex: VitaCare Ocupacional (ou o nome da sua clínica)"
+                  oninput="atualizarPreviewWhiteLabelPlataforma()"
                   class="w-full px-3.5 py-2 bg-[#fbfbfd] border border-[#d2d2d7] rounded-xl text-xs text-[#1d1d1f] focus:outline-none focus:border-[#0071e3] transition">
-                <p class="text-[10px] text-[#86868b] mt-1">Exibido no cabeçalho do portal e nas guias de encaminhamento de exames.</p>
+                <p class="text-[10px] text-[#86868b] mt-1">Exibido na barra de título do navegador, tela de login e cabeçalhos.</p>
               </div>
 
-              <!-- URL do Logotipo -->
+              <!-- Slogan Institucional -->
               <div>
-                <label class="block text-xs font-semibold text-slate-700 mb-1">URL do Logotipo da Empresa (PNG / SVG Transparente)</label>
-                <div class="flex gap-2">
-                  <input type="url" id="wl-logo-url" placeholder="https://exemplo.com.br/logo.png"
-                    oninput="atualizarPreviewWhiteLabel()"
-                    class="flex-1 px-3.5 py-2 bg-[#fbfbfd] border border-[#d2d2d7] rounded-xl text-xs text-[#1d1d1f] focus:outline-none focus:border-[#0071e3] transition">
-                </div>
-                <p class="text-[10px] text-[#86868b] mt-1">Recomendado: imagem com fundo transparente e proporção horizontal (ex: 240x60px).</p>
+                <label class="block text-xs font-semibold text-slate-700 mb-1">Slogan ou Subtítulo Institucional</label>
+                <input type="text" id="wl-plat-slogan" placeholder="Ex: Central Multiatendente & Gestão Integrada de SST"
+                  oninput="atualizarPreviewWhiteLabelPlataforma()"
+                  class="w-full px-3.5 py-2 bg-[#fbfbfd] border border-[#d2d2d7] rounded-xl text-xs text-[#1d1d1f] focus:outline-none focus:border-[#0071e3] transition">
               </div>
 
-              <!-- Cores da Marca -->
+              <!-- Razão Social e CNPJ da Contratante -->
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label class="block text-xs font-semibold text-slate-700 mb-1">Razão Social da Contratante</label>
+                  <input type="text" id="wl-plat-razao" placeholder="Ex: VitaCare Medicina e Segurança Ocupacional Ltda"
+                    class="w-full px-3.5 py-2 bg-[#fbfbfd] border border-[#d2d2d7] rounded-xl text-xs text-[#1d1d1f] focus:outline-none focus:border-[#0071e3] transition">
+                </div>
+                <div>
+                  <label class="block text-xs font-semibold text-slate-700 mb-1">CNPJ da Contratante</label>
+                  <input type="text" id="wl-plat-cnpj" placeholder="00.000.000/0001-00"
+                    class="w-full px-3.5 py-2 bg-[#fbfbfd] border border-[#d2d2d7] rounded-xl text-xs text-[#1d1d1f] focus:outline-none focus:border-[#0071e3] transition">
+                </div>
+              </div>
+
+              <!-- URL do Logotipo da Plataforma -->
+              <div>
+                <label class="block text-xs font-semibold text-slate-700 mb-1">URL do Logotipo Oficial (PNG / SVG com transparência)</label>
+                <input type="text" id="wl-plat-logo" placeholder="img/logo-vitacare.png ou https://sua-empresa.com.br/logo.png"
+                  oninput="atualizarPreviewWhiteLabelPlataforma()"
+                  class="w-full px-3.5 py-2 bg-[#fbfbfd] border border-[#d2d2d7] rounded-xl text-xs text-[#1d1d1f] focus:outline-none focus:border-[#0071e3] transition">
+                <p class="text-[10px] text-[#86868b] mt-1">Este logotipo substitui a marca na barra lateral superior, topo mobile e tela de login.</p>
+              </div>
+
+              <!-- Cores da Marca da Plataforma -->
               <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <!-- Cor Primária -->
                 <div>
-                  <label class="block text-xs font-semibold text-slate-700 mb-1">Cor Primária (Botões e Destaques)</label>
+                  <label class="block text-xs font-semibold text-slate-700 mb-1">Cor Primária (Botões e Menus Ativos)</label>
                   <div class="flex items-center gap-2">
-                    <input type="color" id="wl-cor-primaria" value="#0071e3"
-                      onchange="sincronizarCorPicker(this.value)"
+                    <input type="color" id="wl-plat-cor-primaria" value="#0071e3"
+                      onchange="sincronizarCorPlataformaPicker(this.value)"
                       class="w-10 h-10 p-0.5 border border-[#d2d2d7] rounded-xl cursor-pointer bg-white">
-                    <input type="text" id="wl-cor-primaria-hex" value="#0071e3" maxlength="7"
-                      oninput="sincronizarCorHex(this.value)"
+                    <input type="text" id="wl-plat-cor-primaria-hex" value="#0071E3" maxlength="7"
+                      oninput="sincronizarCorPlataformaHex(this.value)"
                       class="flex-1 px-3 py-2 bg-[#fbfbfd] border border-[#d2d2d7] rounded-xl text-xs font-mono uppercase text-[#1d1d1f] focus:outline-none">
                   </div>
                 </div>
@@ -1584,89 +1582,148 @@
                 <div>
                   <label class="block text-xs font-semibold text-slate-700 mb-1">Paletas Rápidas</label>
                   <div class="flex items-center gap-1.5 pt-1.5 flex-wrap">
-                    <button type="button" onclick="aplicarPresetCor('#0071e3')" title="Azul Apple / VitaCare" class="w-6 h-6 rounded-full bg-[#0071e3] border-2 border-white shadow-2xs hover:scale-110 transition"></button>
-                    <button type="button" onclick="aplicarPresetCor('#f89301')" title="Âmbar Shinkō" class="w-6 h-6 rounded-full bg-[#f89301] border-2 border-white shadow-2xs hover:scale-110 transition"></button>
-                    <button type="button" onclick="aplicarPresetCor('#059669')" title="Esmeralda Saúde" class="w-6 h-6 rounded-full bg-[#059669] border-2 border-white shadow-2xs hover:scale-110 transition"></button>
-                    <button type="button" onclick="aplicarPresetCor('#7c3aed')" title="Violeta Corporativo" class="w-6 h-6 rounded-full bg-[#7c3aed] border-2 border-white shadow-2xs hover:scale-110 transition"></button>
-                    <button type="button" onclick="aplicarPresetCor('#dc2626')" title="Vermelho Alerta" class="w-6 h-6 rounded-full bg-[#dc2626] border-2 border-white shadow-2xs hover:scale-110 transition"></button>
-                    <button type="button" onclick="aplicarPresetCor('#0f172a')" title="Preto Ônix Minimalista" class="w-6 h-6 rounded-full bg-[#0f172a] border-2 border-white shadow-2xs hover:scale-110 transition"></button>
+                    <button type="button" onclick="aplicarPresetCorPlataforma('#0071e3')" title="Azul Apple / VitaCare" class="w-6 h-6 rounded-full bg-[#0071e3] border-2 border-white shadow-2xs hover:scale-110 transition"></button>
+                    <button type="button" onclick="aplicarPresetCorPlataforma('#f89301')" title="Âmbar Shinkō" class="w-6 h-6 rounded-full bg-[#f89301] border-2 border-white shadow-2xs hover:scale-110 transition"></button>
+                    <button type="button" onclick="aplicarPresetCorPlataforma('#059669')" title="Esmeralda Saúde" class="w-6 h-6 rounded-full bg-[#059669] border-2 border-white shadow-2xs hover:scale-110 transition"></button>
+                    <button type="button" onclick="aplicarPresetCorPlataforma('#7c3aed')" title="Violeta Corporativo" class="w-6 h-6 rounded-full bg-[#7c3aed] border-2 border-white shadow-2xs hover:scale-110 transition"></button>
+                    <button type="button" onclick="aplicarPresetCorPlataforma('#dc2626')" title="Vermelho Alerta" class="w-6 h-6 rounded-full bg-[#dc2626] border-2 border-white shadow-2xs hover:scale-110 transition"></button>
+                    <button type="button" onclick="aplicarPresetCorPlataforma('#1e293b')" title="Preto Ônix Minimalista" class="w-6 h-6 rounded-full bg-[#1e293b] border-2 border-white shadow-2xs hover:scale-110 transition"></button>
                   </div>
                 </div>
               </div>
 
-              <!-- Mensagem de Boas-Vindas do Portal -->
+              <!-- Canais de Suporte e Rodapé -->
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label class="block text-xs font-semibold text-slate-700 mb-1">E-mail de Suporte Interno</label>
+                  <input type="email" id="wl-plat-email" placeholder="suporte@sua-empresa.com.br"
+                    class="w-full px-3.5 py-2 bg-[#fbfbfd] border border-[#d2d2d7] rounded-xl text-xs text-[#1d1d1f] focus:outline-none focus:border-[#0071e3] transition">
+                </div>
+                <div>
+                  <label class="block text-xs font-semibold text-slate-700 mb-1">Telefone / WhatsApp</label>
+                  <input type="text" id="wl-plat-telefone" placeholder="(11) 4002-8922"
+                    class="w-full px-3.5 py-2 bg-[#fbfbfd] border border-[#d2d2d7] rounded-xl text-xs text-[#1d1d1f] focus:outline-none focus:border-[#0071e3] transition">
+                </div>
+              </div>
+
+              <!-- Texto do Rodapé -->
               <div>
-                <label class="block text-xs font-semibold text-slate-700 mb-1">Mensagem de Boas-Vindas no Portal RH</label>
-                <textarea id="wl-mensagem-portal" rows="2"
-                  placeholder="Ex: Bem-vindo ao portal de saúde ocupacional exclusivo da sua empresa. Aqui você acompanha laudos e ASOs."
-                  oninput="atualizarPreviewWhiteLabel()"
-                  class="w-full px-3.5 py-2 bg-[#fbfbfd] border border-[#d2d2d7] rounded-xl text-xs text-[#1d1d1f] focus:outline-none focus:border-[#0071e3] transition resize-none"></textarea>
+                <label class="block text-xs font-semibold text-slate-700 mb-1">Texto de Rodapé da Plataforma</label>
+                <input type="text" id="wl-plat-rodape" placeholder="VitaCare Ocupacional • Todos os direitos reservados"
+                  oninput="atualizarPreviewWhiteLabelPlataforma()"
+                  class="w-full px-3.5 py-2 bg-[#fbfbfd] border border-[#d2d2d7] rounded-xl text-xs text-[#1d1d1f] focus:outline-none focus:border-[#0071e3] transition">
               </div>
 
               <!-- Botão Salvar -->
               <div class="pt-2 flex items-center justify-between">
-                <span id="wl-feedback-msg" class="text-xs text-emerald-600 font-semibold hidden"></span>
-                <button type="button" onclick="salvarConfiguracaoWhiteLabel()"
+                <span id="wl-plat-feedback-msg" class="text-xs text-emerald-600 font-semibold hidden"></span>
+                <button type="button" onclick="salvarConfiguracaoWhiteLabelPlataforma()"
                   class="px-5 py-2.5 rounded-xl bg-[#0071e3] hover:bg-[#0077ed] text-white text-xs font-bold flex items-center gap-2 shadow-2xs transition active:scale-95 ml-auto">
                   <i data-feather="check" class="w-4 h-4"></i>
-                  <span>Salvar Identidade Visual</span>
+                  <span>Salvar Identidade da Plataforma</span>
                 </button>
               </div>
 
             </div>
 
-            <!-- Coluna Direita: Live Preview Simulador do Portal (5 colunas) -->
+            <!-- Coluna Direita: Live Preview Simulador da Plataforma Contratante (5 colunas) -->
             <div class="lg:col-span-5 bg-[#fbfbfd] border border-[#e5e5ea] rounded-2xl p-4 flex flex-col justify-between">
               <div>
                 <div class="flex items-center justify-between pb-2 border-b border-[#e5e5ea] mb-3">
                   <span class="text-[11px] font-bold uppercase tracking-wider text-[#86868b]">Simulador Live Preview</span>
-                  <span class="text-[10px] px-2 py-0.5 rounded-full bg-slate-200 text-slate-700 font-mono">Portal do Cliente</span>
+                  <span class="text-[10px] px-2 py-0.5 rounded-full bg-blue-50 text-[#0071e3] font-semibold border border-blue-200/50">Plataforma Operacional</span>
                 </div>
 
-                <!-- Mini Janela do Portal -->
+                <!-- Mini Interface da Plataforma da Contratante -->
                 <div class="bg-white border border-[#e5e5ea] rounded-xl shadow-xs overflow-hidden">
-                  <!-- Mini Barra de Navegação -->
-                  <div id="preview-wl-navbar" class="px-3 py-2 border-b border-[#e5e5ea] flex items-center justify-between bg-white transition-colors">
+                  
+                  <!-- Mini Topbar da Plataforma -->
+                  <div class="px-3 py-2 border-b border-[#e5e5ea] flex items-center justify-between bg-white/95">
                     <div class="flex items-center gap-2">
-                      <div id="preview-wl-logo-box" class="w-6 h-6 rounded-lg bg-blue-50 flex items-center justify-center text-[#0071e3] text-[10px] font-bold overflow-hidden">
-                        <span id="preview-wl-iniciais">VC</span>
+                      <div id="preview-plat-logo-wrap" class="h-5 flex items-center">
+                        <img id="preview-plat-logo-img" src="img/logo-vitacare.png" alt="Logo" class="h-4 w-auto object-contain">
                       </div>
-                      <span id="preview-wl-titulo" class="text-xs font-bold text-[#1d1d1f] truncate max-w-[140px]">VitaCare Ocupacional</span>
+                      <span class="text-[9px] px-1.5 py-0.2 rounded-full bg-blue-50 text-[#0071e3] font-semibold">Diretoria</span>
                     </div>
-                    <span class="text-[9px] px-1.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 font-semibold">Online</span>
+                    <div class="flex items-center gap-1.5">
+                      <div class="w-4 h-4 rounded-full bg-blue-100 text-[#0071e3] text-[8px] font-bold flex items-center justify-center">PB</div>
+                      <span class="text-[9px] text-[#1d1d1f] font-medium hidden sm:inline">Pedro Borba</span>
+                    </div>
                   </div>
 
-                  <!-- Mini Conteúdo -->
-                  <div class="p-3 space-y-2.5">
-                    <div class="text-[11px] text-[#86868b] leading-tight" id="preview-wl-msg">
-                      Painel de Gestão Ocupacional & ASOs
+                  <!-- Mini Layout com Sidebar e Área Central -->
+                  <div class="flex h-44 bg-[#f5f5f7]">
+                    
+                    <!-- Mini Sidebar -->
+                    <div class="w-24 bg-white border-r border-[#e5e5ea] p-1.5 flex flex-col justify-between">
+                      <div class="space-y-1">
+                        <div class="text-[8px] font-bold uppercase text-[#86868b] px-1 mb-1">Operação</div>
+                        
+                        <!-- Item Ativo com a Cor Primária -->
+                        <div id="preview-plat-item-ativo" class="px-1.5 py-1 rounded-lg text-white text-[9px] font-semibold flex items-center gap-1 shadow-2xs" style="background-color: #0071e3;">
+                          <i data-feather="message-circle" class="w-2.5 h-2.5"></i>
+                          <span class="truncate">Atendimento</span>
+                        </div>
+                        
+                        <div class="px-1.5 py-0.8 rounded-lg text-[#515154] text-[9px] font-medium flex items-center gap-1">
+                          <i data-feather="cpu" class="w-2.5 h-2.5 text-blue-500"></i>
+                          <span class="truncate">Vitinho IA</span>
+                        </div>
+
+                        <div class="px-1.5 py-0.8 rounded-lg text-[#515154] text-[9px] font-medium flex items-center gap-1">
+                          <i data-feather="trello" class="w-2.5 h-2.5"></i>
+                          <span class="truncate">Kanban</span>
+                        </div>
+
+                        <div class="px-1.5 py-0.8 rounded-lg text-[#515154] text-[9px] font-medium flex items-center gap-1">
+                          <i data-feather="briefcase" class="w-2.5 h-2.5"></i>
+                          <span class="truncate">Clientes</span>
+                        </div>
+                      </div>
+
+                      <div class="text-[7px] text-[#86868b] px-1 truncate" id="preview-plat-sidebar-footer">
+                        Nuvem Soberana
+                      </div>
                     </div>
 
-                    <div class="grid grid-cols-2 gap-2">
-                      <div class="p-2 rounded-lg bg-[#fbfbfd] border border-[#e5e5ea]">
-                        <div class="text-[9px] text-[#86868b]">Colaboradores</div>
-                        <div class="text-xs font-bold text-[#1d1d1f]">24 Ativos</div>
+                    <!-- Mini Área de Conteúdo Central -->
+                    <div class="flex-1 p-2.5 space-y-2 overflow-hidden flex flex-col justify-between">
+                      <div class="space-y-1.5">
+                        <div class="flex items-center justify-between">
+                          <span id="preview-plat-titulo-central" class="text-[10px] font-bold text-[#1d1d1f] truncate">VitaCare Ocupacional</span>
+                          <span class="text-[8px] px-1 py-0.2 rounded-full bg-emerald-50 text-emerald-700 font-semibold">Online</span>
+                        </div>
+                        <p id="preview-plat-slogan-central" class="text-[8px] text-[#86868b] leading-tight line-clamp-2">
+                          Central Multiatendente & Gestão Integrada de SST
+                        </p>
+
+                        <!-- Card de Exemplo -->
+                        <div class="p-1.5 bg-white rounded-lg border border-[#e5e5ea] shadow-2xs flex items-center justify-between">
+                          <div>
+                            <div class="text-[7px] text-[#86868b]">Fila Ativa</div>
+                            <div class="text-[9px] font-bold text-[#1d1d1f]">12 Atendimentos</div>
+                          </div>
+                          <button id="preview-plat-btn-acao" type="button" class="px-2 py-0.8 rounded-md text-white text-[8px] font-bold shadow-2xs" style="background-color: #0071e3;">
+                            Atender
+                          </button>
+                        </div>
                       </div>
-                      <div class="p-2 rounded-lg bg-[#fbfbfd] border border-[#e5e5ea]">
-                        <div class="text-[9px] text-[#86868b]">PGR / PCMSO</div>
-                        <div class="text-xs font-bold text-emerald-600">Vigente</div>
+
+                      <div class="text-[7px] text-[#86868b] border-t border-[#e5e5ea] pt-1 truncate" id="preview-plat-rodape-central">
+                        VitaCare Ocupacional • Todos os direitos reservados
                       </div>
                     </div>
 
-                    <!-- Mini Botão com a Cor Primária -->
-                    <button id="preview-wl-btn" type="button" class="w-full py-1.5 rounded-lg text-white text-[11px] font-semibold shadow-2xs transition-colors flex items-center justify-center gap-1" style="background-color: #0071e3">
-                      <i data-feather="calendar" class="w-3 h-3"></i>
-                      <span>Solicitar Agendamento ASO</span>
-                    </button>
                   </div>
                 </div>
               </div>
 
               <div class="mt-4 pt-3 border-t border-[#e5e5ea] flex items-center justify-between text-[10px] text-[#86868b]">
-                <span>Renderização em tempo real</span>
-                <button type="button" onclick="abrirPortalComoEmpresaAdmin()" class="text-[#0071e3] hover:underline flex items-center gap-0.5">
-                  Testar no Portal Real ➔
-                </button>
+                <span>Aplica-se em tempo real na plataforma</span>
+                <span class="text-emerald-600 font-semibold flex items-center gap-1">
+                  <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
+                  Multi-tenant Ativo
+                </span>
               </div>
             </div>
 

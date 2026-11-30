@@ -2312,6 +2312,123 @@ app.put('/api/empresas/:id/white-label', authMiddleware, async (req, res) => {
   }
 });
 
+// ------------------------------------------------------------------------------
+// WHITE LABEL DA EMPRESA CONTRATANTE (IDENTIDADE GLOBAL DA PLATAFORMA)
+// ------------------------------------------------------------------------------
+// Obter identidade visual ativa da plataforma (Pública/Autenticada)
+app.get('/api/plataforma/white-label', async (req, res) => {
+  try {
+    const result = await pool.query(
+      `SELECT tenant_id, nome_plataforma, slogan, razao_social, cnpj,
+              logo_url, logo_dark_url, favicon_url, cor_primaria, cor_secundaria, cor_accent,
+              email_suporte, telefone_suporte, texto_rodape
+       FROM plataforma_white_label
+       WHERE tenant_id = 'default'
+       LIMIT 1`
+    );
+    if (result.rows.length === 0) {
+      return res.json({
+        nome_plataforma: 'VitaCare Ocupacional',
+        slogan: 'Central Multiatendente & Gestão Integrada de SST',
+        razao_social: 'VitaCare Medicina e Segurança Ocupacional Ltda',
+        cnpj: '37.960.400/0001-59',
+        logo_url: 'img/logo-vitacare.png',
+        cor_primaria: '#0071e3',
+        cor_secundaria: '#f5f5f7',
+        cor_accent: '#f89301',
+        email_suporte: 'suporte@vitacare.com.br',
+        telefone_suporte: '(11) 4002-8922',
+        texto_rodape: 'VitaCare Ocupacional • Todos os direitos reservados'
+      });
+    }
+    return res.json(result.rows[0]);
+  } catch (err) {
+    console.error('❌ [Plataforma WhiteLabel GET Error]:', err.message);
+    return res.status(500).json({ error: 'Erro ao buscar identidade da plataforma' });
+  }
+});
+
+// Atualizar identidade visual da plataforma contratante (Apenas Diretoria/Admin)
+app.put('/api/plataforma/white-label', authMiddleware, adminMiddleware, async (req, res) => {
+  const {
+    nome_plataforma,
+    slogan,
+    razao_social,
+    cnpj,
+    logo_url,
+    logo_dark_url,
+    favicon_url,
+    cor_primaria,
+    cor_secundaria,
+    cor_accent,
+    email_suporte,
+    telefone_suporte,
+    texto_rodape
+  } = req.body;
+
+  try {
+    const corPrimariaLimpa = (cor_primaria && /^#[0-9A-Fa-f]{6}$/.test(cor_primaria.trim())) 
+      ? cor_primaria.trim() 
+      : '#0071e3';
+
+    const corSecundariaLimpa = (cor_secundaria && /^#[0-9A-Fa-f]{6}$/.test(cor_secundaria.trim())) 
+      ? cor_secundaria.trim() 
+      : '#f5f5f7';
+
+    const corAccentLimpa = (cor_accent && /^#[0-9A-Fa-f]{6}$/.test(cor_accent.trim())) 
+      ? cor_accent.trim() 
+      : '#f89301';
+
+    const result = await pool.query(
+      `INSERT INTO plataforma_white_label (
+         tenant_id, nome_plataforma, slogan, razao_social, cnpj,
+         logo_url, logo_dark_url, favicon_url, cor_primaria, cor_secundaria, cor_accent,
+         email_suporte, telefone_suporte, texto_rodape, atualizado_em
+       )
+       VALUES ('default', $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, NOW())
+       ON CONFLICT (tenant_id) DO UPDATE SET
+         nome_plataforma = EXCLUDED.nome_plataforma,
+         slogan = EXCLUDED.slogan,
+         razao_social = EXCLUDED.razao_social,
+         cnpj = EXCLUDED.cnpj,
+         logo_url = EXCLUDED.logo_url,
+         logo_dark_url = EXCLUDED.logo_dark_url,
+         favicon_url = EXCLUDED.favicon_url,
+         cor_primaria = EXCLUDED.cor_primaria,
+         cor_secundaria = EXCLUDED.cor_secundaria,
+         cor_accent = EXCLUDED.cor_accent,
+         email_suporte = EXCLUDED.email_suporte,
+         telefone_suporte = EXCLUDED.telefone_suporte,
+         texto_rodape = EXCLUDED.texto_rodape,
+         atualizado_em = NOW()
+       RETURNING *`,
+      [
+        String(nome_plataforma || 'VitaCare Ocupacional').trim(),
+        String(slogan || '').trim(),
+        String(razao_social || '').trim(),
+        String(cnpj || '').trim(),
+        String(logo_url || 'img/logo-vitacare.png').trim(),
+        logo_dark_url ? String(logo_dark_url).trim() : null,
+        favicon_url ? String(favicon_url).trim() : null,
+        corPrimariaLimpa,
+        corSecundariaLimpa,
+        corAccentLimpa,
+        String(email_suporte || '').trim(),
+        String(telefone_suporte || '').trim(),
+        String(texto_rodape || '').trim()
+      ]
+    );
+
+    return res.json({
+      ok: true,
+      config: result.rows[0]
+    });
+  } catch (err) {
+    console.error('❌ [Plataforma WhiteLabel PUT Error]:', err.message);
+    return res.status(500).json({ error: 'Erro ao salvar identidade da plataforma: ' + err.message });
+  }
+});
+
 // Listar operadores da equipe para seleção
 app.get('/api/operadores', authMiddleware, async (req, res) => {
   try {
