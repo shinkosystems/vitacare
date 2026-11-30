@@ -56,11 +56,13 @@ const VISOES_PERMITIDAS = ['admin', 'comercial', 'agendamento', 'tecnico'];
 
 const authMiddleware = (req, res, next) => {
   const authHeader = req.headers.authorization;
-  if (!authHeader || !authHeader.startsWith('Bearer ')) {
+  const token = (authHeader && authHeader.startsWith('Bearer '))
+    ? authHeader.split(' ')[1]
+    : (req.query.token || null);
+
+  if (!token) {
     return res.status(401).json({ error: 'Token de autenticação não fornecido' });
   }
-
-  const token = authHeader.split(' ')[1];
   try {
     const decoded = jwt.verify(token, JWT_SECRET);
     req.user = decoded;
@@ -5963,6 +5965,7 @@ app.get('/api/arquivos/dell/visualizar', authMiddleware, async (req, res) => {
     const nome = path.basename(resolved.cleanSub);
     const asciiNome = nome.replace(/[^\x20-\x7E]/g, '_').replace(/["\\]/g, '_');
     res.setHeader('Content-Type', mimePorExtensao(nome));
+    res.setHeader('Content-Length', st.size);
     res.setHeader('Content-Disposition', `inline; filename="${asciiNome}"; filename*=UTF-8''${encodeURIComponent(nome)}`);
     fs.createReadStream(resolved.fullPath).pipe(res);
   } catch (err) {
@@ -5986,6 +5989,7 @@ app.get('/api/arquivos/dell/download', authMiddleware, async (req, res) => {
     const nome = path.basename(resolved.cleanSub);
     const asciiNome = nome.replace(/[^\x20-\x7E]/g, '_').replace(/["\\]/g, '_');
     res.setHeader('Content-Type', mimePorExtensao(nome));
+    res.setHeader('Content-Length', st.size);
     res.setHeader('Content-Disposition', `attachment; filename="${asciiNome}"; filename*=UTF-8''${encodeURIComponent(nome)}`);
     fs.createReadStream(resolved.fullPath).pipe(res);
   } catch (err) {
