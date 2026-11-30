@@ -272,6 +272,9 @@ function formatarMarkdownVitinho(texto) {
 
   let html = escapeHTML(texto);
 
+  // Regra Estrita de Exibição de Datas: Converte YYYY-MM-DD para DD-MM-YYYY
+  html = html.replace(/\b(\d{4})-(\d{2})-(\d{2})\b/g, '$3-$2-$1');
+
   // Headers (###, ##, #)
   html = html.replace(/^### (.*$)/gim, '<h4 class="font-semibold text-sm sm:text-base text-[#1d1d1f] mt-3 mb-1">$1</h4>');
   html = html.replace(/^## (.*$)/gim, '<h3 class="font-bold text-base sm:text-lg text-[#1d1d1f] mt-4 mb-2">$1</h3>');

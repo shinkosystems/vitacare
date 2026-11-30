@@ -8,6 +8,19 @@ const OLLAMA_HOST = process.env.OLLAMA_URL || 'http://179.198.125.140:11434';
 const OLLAMA_MODEL = process.env.OLLAMA_MODEL || 'llama3.2:3b';
 
 /**
+ * Formata data estritamente para o padrão brasileiro DD-MM-YYYY
+ */
+function formatarDataBR(val) {
+  if (!val) return '—';
+  const iso = val instanceof Date ? val.toISOString().slice(0, 10) : String(val).slice(0, 10);
+  const m = iso.match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (m) {
+    return `${m[3]}-${m[2]}-${m[1]}`; // DD-MM-YYYY
+  }
+  return iso;
+}
+
+/**
  * Busca dados cadastrais, documentais e operacionais de uma empresa cliente
  */
 async function obterContextoEmpresa(pool, empresaId, nomeBusca = null) {
@@ -138,6 +151,7 @@ DIRETRIZES FUNDAMENTAIS:
 2. Baseie suas respostas EXCLUSIVAMENTE nos dados reais do sistema fornecidos abaixo. NUNCA invente números, datas ou nomes de clientes.
 3. Se a informação não constar nos dados, declare claramente o que consta e sugira onde a equipe pode verificar.
 4. Formate sua resposta de forma limpa usando Markdown: negrito para destaques importantes, listas com marcadores (•) e tabelas simples quando listar múltiplos itens.
+5. DIRETRIZ OBRIGATÓRIA DE DATAS: Exiba todas as datas estritamente no formato brasileiro DD-MM-YYYY (dia-mês-ano, por exemplo: 16-11-2026). É terminantemente proibido exibir datas no formato YYYY-MM-DD.
 
 PANORAMA ATUAL DO SISTEMA VITACARE:
 - Total de Empresas Clientes Ativas: ${panorama.total_empresas_ativas}
@@ -154,7 +168,7 @@ PANORAMA ATUAL DO SISTEMA VITACARE:
   if (panorama.vencimentos_proximos && panorama.vencimentos_proximos.length > 0) {
     prompt += `\nPRÓXIMOS VENCIMENTOS DE LAUDOS (PGR/PCMSO):\n`;
     panorama.vencimentos_proximos.forEach(v => {
-      const dt = v.data_vencimento instanceof Date ? v.data_vencimento.toISOString().slice(0, 10) : String(v.data_vencimento).slice(0, 10);
+      const dt = formatarDataBR(v.data_vencimento);
       prompt += `• ${v.empresa_nome}: ${v.tipo_documento} vence em ${dt} (${v.status_alerta || 'alerta'})\n`;
     });
   }
@@ -175,7 +189,7 @@ CONTEXTO ESPECÍFICO DO CLIENTE SELECIONADO:
 
 DOCUMENTOS E VENCIMENTOS DESTE CLIENTE:
 ${ctxEmpresa.vencimentos.length === 0 ? 'Nenhum documento registrado em vencimentos_documentos.' : ctxEmpresa.vencimentos.map(v => {
-  const dt = v.data_vencimento instanceof Date ? v.data_vencimento.toISOString().slice(0, 10) : String(v.data_vencimento).slice(0, 10);
+  const dt = formatarDataBR(v.data_vencimento);
   return `• ${v.tipo_documento}: Vencimento ${dt} (Status: ${v.status_alerta || 'normal'}${v.observacoes ? ' - ' + v.observacoes : ''})`;
 }).join('\n')}
 
@@ -210,7 +224,7 @@ function gerarSinteseDeterministica(mensagem, ctxEmpresa, panorama) {
       }
       let txt = `📄 **Documentos e Vencimentos de ${nome}** (CNPJ: ${e.cnpj}):\n\n`;
       ctxEmpresa.vencimentos.forEach(v => {
-        const dt = v.data_vencimento instanceof Date ? v.data_vencimento.toISOString().slice(0, 10) : String(v.data_vencimento).slice(0, 10);
+        const dt = formatarDataBR(v.data_vencimento);
         txt += `• **${v.tipo_documento}**: Vencimento em **${dt}** (Status: *${v.status_alerta || 'normal'}*)\n`;
       });
       return txt;
@@ -243,7 +257,7 @@ function gerarSinteseDeterministica(mensagem, ctxEmpresa, panorama) {
     if (ctxEmpresa.vencimentos.length > 0) {
       txt += `**Vencimentos:**\n`;
       ctxEmpresa.vencimentos.forEach(v => {
-        const dt = v.data_vencimento instanceof Date ? v.data_vencimento.toISOString().slice(0, 10) : String(v.data_vencimento).slice(0, 10);
+        const dt = formatarDataBR(v.data_vencimento);
         txt += `• ${v.tipo_documento}: ${dt}\n`;
       });
     }
@@ -285,7 +299,7 @@ function gerarSinteseDeterministica(mensagem, ctxEmpresa, panorama) {
     }
     let txt = `🚨 **Próximos Vencimentos de Laudos (PGR / PCMSO) na Base:**\n\n`;
     panorama.vencimentos_proximos.forEach(v => {
-      const dt = v.data_vencimento instanceof Date ? v.data_vencimento.toISOString().slice(0, 10) : String(v.data_vencimento).slice(0, 10);
+      const dt = formatarDataBR(v.data_vencimento);
       txt += `• **${v.empresa_nome}**: ${v.tipo_documento} vence em **${dt}**\n`;
     });
     txt += `\n*Dica:* Selecione um cliente no topo para auditar a ficha completa.`;
