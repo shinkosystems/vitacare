@@ -3244,7 +3244,7 @@ document.addEventListener('keydown', (e) => {
 
 function trocarAbaClienteDetalhe(aba) {
   abaClienteDetalheAtual = aba;
-  ['laudos', 'calendario', 'colaboradores', 'whatsapp'].forEach(a => {
+  ['laudos', 'calendario', 'colaboradores', 'whatsapp', 'arquivos'].forEach(a => {
     const container = document.getElementById(`cliente-aba-${a}`);
     const btn = document.getElementById(`tab-btn-cliente-${a}`);
     if (container) {
@@ -3259,6 +3259,11 @@ function trocarAbaClienteDetalhe(aba) {
       }
     }
   });
+
+  if (aba === 'arquivos' && typeof window.carregarArquivosDellDoCliente === 'function' && clienteDetalhesAtivo?.empresa) {
+    const emp = clienteDetalhesAtivo.empresa;
+    window.carregarArquivosDellDoCliente(emp.pasta_dell || '', emp.razao_social || emp.nome_fantasia || '');
+  }
 
   if (window.feather) feather.replace();
 }

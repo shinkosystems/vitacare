@@ -737,9 +737,18 @@
             <button id="dell-raiz-contratos" onclick="trocarRaizDell('contratos')" class="px-3.5 py-1.5 rounded-xl text-[#86868b] text-xs font-medium">Contratos</button>
           </div>
         </div>
-        <div class="flex items-center gap-2">
+        <div class="flex items-center gap-2 flex-wrap">
           <input id="dell-busca-input" type="text" placeholder="Filtrar pasta ou arquivo..." oninput="filtrarArquivosDell(this.value)"
-            class="px-3 py-1.5 rounded-xl bg-[#f5f5f7] border border-[#d2d2d7] focus:bg-white focus:border-[#0071e3] text-xs w-56 focus:outline-none">
+            class="px-3 py-1.5 rounded-xl bg-[#f5f5f7] border border-[#d2d2d7] focus:bg-white focus:border-[#0071e3] text-xs w-48 focus:outline-none">
+          <input id="dell-global-file-input" type="file" class="hidden" onchange="dispararUploadDellGlobal(this)">
+          <button onclick="document.getElementById('dell-global-file-input').click()" class="px-3 py-1.5 rounded-xl bg-[#0071e3] hover:bg-[#0077ed] text-white text-xs font-semibold flex items-center gap-1.5 shadow-2xs transition">
+            <i data-feather="upload" class="w-3.5 h-3.5"></i>
+            <span>Enviar Arquivo</span>
+          </button>
+          <button onclick="criarPastaDellGlobal()" class="px-3 py-1.5 rounded-xl bg-[#ebebed] hover:bg-[#e0e0e6] text-[#1d1d1f] text-xs font-semibold flex items-center gap-1.5 transition">
+            <i data-feather="folder-plus" class="w-3.5 h-3.5"></i>
+            <span>Nova Pasta</span>
+          </button>
           <span id="dell-total-badge" class="px-2.5 py-1 rounded-xl bg-blue-50 text-[#0071e3] text-[11px] font-semibold">0 itens</span>
         </div>
       </div>
@@ -2762,6 +2771,11 @@
             <span>WhatsApp</span>
             <span id="tab-badge-whatsapp" class="px-1.5 py-0.2 rounded-full text-[10px] font-bold bg-[#dedede] text-[#86868b]">0</span>
           </button>
+          <button id="tab-btn-cliente-arquivos" onclick="trocarAbaClienteDetalhe('arquivos')"
+            class="flex-1 sm:flex-initial px-3 sm:px-4 py-1.5 rounded-lg text-xs font-medium text-[#86868b] hover:text-[#1d1d1f] flex items-center justify-center gap-1.5 transition whitespace-nowrap">
+            <i data-feather="hard-drive" class="w-3.5 h-3.5 text-amber-600"></i>
+            <span>Arquivos (Dell)</span>
+          </button>
         </div>
       </div>
     </div>
@@ -2944,6 +2958,49 @@
 
           <div id="detalhe-cliente-lista-conversas" class="space-y-2.5">
             <!-- Injetado dinamicamente -->
+          </div>
+        </div>
+
+        <!-- ABA 5: ARQUIVOS NO SERVIDOR DELL (ON-DEMAND VIA VPN — ZERO DUPLICAÇÃO LGPD) -->
+        <div id="cliente-aba-arquivos" class="space-y-4 hidden">
+          <div class="bg-white border border-[#e5e5ea] rounded-2xl p-4 shadow-xs flex flex-wrap items-center justify-between gap-3">
+            <div class="flex items-center gap-2.5 min-w-0">
+              <div class="w-8 h-8 rounded-xl bg-amber-50 text-amber-600 border border-amber-200/70 flex items-center justify-center shrink-0">
+                <i data-feather="hard-drive" class="w-4 h-4"></i>
+              </div>
+              <div class="min-w-0">
+                <h3 class="text-xs sm:text-sm font-bold text-[#1d1d1f]">Pasta Oficial no Servidor Dell (VPN Soberana)</h3>
+                <div id="cliente-dell-breadcrumb" class="text-[11px] text-[#86868b] truncate">\\192.168.50.10\clientes$</div>
+              </div>
+            </div>
+            <div class="flex items-center gap-2 shrink-0">
+              <input id="cliente-dell-file-input" type="file" class="hidden" onchange="dispararUploadDellCliente(this)">
+              <button onclick="document.getElementById('cliente-dell-file-input').click()"
+                class="px-3 py-1.5 rounded-xl bg-[#0071e3] hover:bg-[#0077ed] text-white text-xs font-semibold flex items-center gap-1.5 shadow-2xs transition">
+                <i data-feather="upload" class="w-3.5 h-3.5"></i>
+                <span>Enviar Arquivo</span>
+              </button>
+              <button onclick="criarPastaDellCliente()"
+                class="px-3 py-1.5 rounded-xl bg-[#ebebed] hover:bg-[#e0e0e6] text-[#1d1d1f] text-xs font-semibold flex items-center gap-1.5 transition">
+                <i data-feather="folder-plus" class="w-3.5 h-3.5"></i>
+                <span>Nova Subpasta</span>
+              </button>
+              <span class="px-2.5 py-1 rounded-xl bg-blue-50 text-[#0071e3] text-[11px] font-bold"><span id="cliente-dell-total">0</span> itens</span>
+            </div>
+          </div>
+
+          <div class="bg-white border border-[#e5e5ea] rounded-2xl shadow-xs overflow-hidden">
+            <table class="w-full text-left text-xs">
+              <thead class="bg-[#fbfbfd] border-b border-[#e5e5ea] text-[10px] font-bold uppercase tracking-wider text-[#86868b]">
+                <tr>
+                  <th class="px-4 py-2.5">Arquivo / Pasta</th>
+                  <th class="px-4 py-2.5 w-28">Tamanho</th>
+                  <th class="px-4 py-2.5 w-32">Modificado</th>
+                  <th class="px-4 py-2.5 w-40 text-right">Ações</th>
+                </tr>
+              </thead>
+              <tbody id="cliente-dell-lista-body"></tbody>
+            </table>
           </div>
         </div>
 
@@ -3440,9 +3497,9 @@
     </form>
   </div>
 
-  <script src="js/app.js?v=20261130_1255"></script>
+  <script src="js/app.js?v=20261130_1325"></script>
   <script src="js/calendario.js?v=20261130_1235"></script>
-  <script src="js/arquivos_dell.js?v=20261130_1255"></script>
+  <script src="js/arquivos_dell.js?v=20261130_1325"></script>
   <script src="/vitacare/js/inspecoes.js?v=20261125_1410"></script>
   <script src="js/outlook_sla.js?v=20261126_1215"></script>
   <script src="js/webmail.js?v=20261126_1215"></script>

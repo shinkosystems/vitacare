@@ -5666,21 +5666,91 @@ app.delete('/api/calendario/eventos/:id', authMiddleware, async (req, res) => {
 
 // ------------------------------------------------------------------------------
 // EXPLORADOR ON-DEMAND DO SERVIDOR DELL (VPN PPTP + SMB — ZERO DUPLICAÇÃO LGPD)
-// [VITA-DEM-05]
+// [VITA-DEM-05] Leitura, Visualização Inline e Upload Direto no Servidor Dell
 // ------------------------------------------------------------------------------
 const fs = require('fs');
 const DELL_MOUNT_ROOT = process.env.DELL_MOUNT_ROOT || '/mnt/dell';
 const DELL_RAIZES_PERMITIDAS = ['clientes', 'propostas', 'contratos'];
 
+function decodificarNomeCifs(buf) {
+  const utf8 = buf.toString('utf8');
+  if (!utf8.includes('\uFFFD')) return utf8;
+  return buf.toString('latin1');
+}
+
+function normalizarNomeComparacao(s) {
+  return String(s || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toUpperCase()
+    .trim();
+}
+
 function resolverCaminhoDellSeguro(raiz, subpath = '') {
   if (!DELL_RAIZES_PERMITIDAS.includes(raiz)) return null;
   const baseDir = path.resolve(DELL_MOUNT_ROOT, raiz);
-  const cleanSub = String(subpath || '').replace(/^\/+/, '');
-  const fullPath = path.resolve(baseDir, cleanSub);
+  const cleanSub = String(subpath || '').replace(/^\/+/, '').replace(/\\/g, '/');
+  if (cleanSub.split('/').some(seg => seg === '..')) return null;
+
+  let fullPath = path.resolve(baseDir, cleanSub);
   if (fullPath !== baseDir && !fullPath.startsWith(baseDir + path.sep)) {
     return null; // Bloqueia path traversal
   }
+
+  // Se o caminho exato UTF-8 não existir (ex: pasta com acento em Latin-1 no CIFS), resolve segmento a segmento
+  if (cleanSub && !fs.existsSync(fullPath) && fs.existsSync(baseDir)) {
+    const segs = cleanSub.split('/').filter(Boolean);
+    let atual = baseDir;
+    let encontrou = true;
+    for (const seg of segs) {
+      const direto = path.join(atual, seg);
+      if (fs.existsSync(direto)) {
+        atual = direto;
+        continue;
+      }
+      try {
+        const rawList = fs.readdirSync(atual, { encoding: 'buffer' });
+        const alvoNorm = normalizarNomeComparacao(seg);
+        const matchBuf = rawList.find(b => {
+          const dec = decodificarNomeCifs(b);
+          return dec === seg || normalizarNomeComparacao(dec) === alvoNorm;
+        });
+        if (matchBuf) {
+          atual = Buffer.concat([Buffer.from(atual + path.sep), matchBuf]);
+        } else {
+          encontrou = false;
+          break;
+        }
+      } catch (_) {
+        encontrou = false;
+        break;
+      }
+    }
+    if (encontrou) {
+      fullPath = atual;
+    }
+  }
+
   return { baseDir, fullPath, cleanSub };
+}
+
+function mimePorExtensao(nome) {
+  const ext = path.extname(String(nome || '')).toLowerCase();
+  const map = {
+    '.pdf': 'application/pdf',
+    '.png': 'image/png',
+    '.jpg': 'image/jpeg',
+    '.jpeg': 'image/jpeg',
+    '.webp': 'image/webp',
+    '.gif': 'image/gif',
+    '.txt': 'text/plain; charset=utf-8',
+    '.csv': 'text/csv; charset=utf-8',
+    '.xlsx': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    '.xls': 'application/vnd.ms-excel',
+    '.docx': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+    '.doc': 'application/msword'
+  };
+  return map[ext] || 'application/octet-stream';
 }
 
 app.get('/api/arquivos/dell', authMiddleware, async (req, res) => {
@@ -5695,36 +5765,42 @@ app.get('/api/arquivos/dell', authMiddleware, async (req, res) => {
     }
 
     if (!fs.existsSync(resolved.fullPath)) {
-      return res.status(503).json({
-        error: 'Pasta do Servidor Dell indisponível no momento. Verifique a conexão VPN.',
-        conectado: false
+      return res.status(404).json({
+        error: 'Pasta não encontrada no Servidor Dell.',
+        conectado: fs.existsSync(resolved.baseDir)
       });
     }
 
-    const entries = await fs.promises.readdir(resolved.fullPath, { withFileTypes: true });
+    const rawEntries = fs.readdirSync(resolved.fullPath, { encoding: 'buffer' });
     let itens = [];
 
-    for (const ent of entries) {
-      if (ent.name.startsWith('.') || ent.name === 'Thumbs.db' || ent.name === 'desktop.ini') continue;
-      if (busca && !ent.name.toLowerCase().includes(busca)) continue;
+    for (const rawName of rawEntries) {
+      const nome = decodificarNomeCifs(rawName);
+      if (nome.startsWith('.') || nome === 'Thumbs.db' || nome === 'desktop.ini') continue;
+      if (busca && !nome.toLowerCase().includes(busca)) continue;
 
-      const itemFull = path.join(resolved.fullPath, ent.name);
-      const relPath = resolved.cleanSub ? `${resolved.cleanSub}/${ent.name}` : ent.name;
+      const itemFull = Buffer.isBuffer(resolved.fullPath)
+        ? Buffer.concat([resolved.fullPath, Buffer.from(path.sep), rawName])
+        : Buffer.concat([Buffer.from(resolved.fullPath + path.sep), rawName]);
+
+      const relPath = resolved.cleanSub ? `${resolved.cleanSub}/${nome}` : nome;
       let tamanho = 0;
       let modificado_em = null;
+      let isDir = false;
       try {
-        const st = await fs.promises.stat(itemFull);
+        const st = fs.statSync(itemFull);
+        isDir = st.isDirectory();
         tamanho = st.size;
         modificado_em = st.mtime.toISOString();
       } catch (_) {}
 
       itens.push({
-        nome: ent.name,
-        tipo: ent.isDirectory() ? 'pasta' : 'arquivo',
+        nome,
+        tipo: isDir ? 'pasta' : 'arquivo',
         subpath: relPath,
         tamanho,
         modificado_em,
-        extensao: ent.isDirectory() ? '' : path.extname(ent.name).toLowerCase().replace('.', '')
+        extensao: isDir ? '' : path.extname(nome).toLowerCase().replace('.', '')
       });
     }
 
@@ -5746,6 +5822,29 @@ app.get('/api/arquivos/dell', authMiddleware, async (req, res) => {
   }
 });
 
+// Visualizar arquivo inline (PDF, imagens) direto do Servidor Dell
+app.get('/api/arquivos/dell/visualizar', authMiddleware, async (req, res) => {
+  try {
+    const raiz = String(req.query.raiz || 'clientes').toLowerCase();
+    const subpath = String(req.query.subpath || '');
+    const resolved = resolverCaminhoDellSeguro(raiz, subpath);
+    if (!resolved || !resolved.cleanSub) {
+      return res.status(400).json({ error: 'Arquivo inválido.' });
+    }
+    const st = fs.statSync(resolved.fullPath);
+    if (!st || !st.isFile()) {
+      return res.status(404).json({ error: 'Arquivo não encontrado no Servidor Dell.' });
+    }
+    const nome = path.basename(resolved.cleanSub);
+    res.setHeader('Content-Type', mimePorExtensao(nome));
+    res.setHeader('Content-Disposition', `inline; filename="${encodeURIComponent(nome)}"`);
+    fs.createReadStream(resolved.fullPath).pipe(res);
+  } catch (err) {
+    console.error('[Dell SMB Preview Error]:', err.message);
+    res.status(404).json({ error: 'Arquivo não encontrado no Servidor Dell.' });
+  }
+});
+
 app.get('/api/arquivos/dell/download', authMiddleware, async (req, res) => {
   try {
     const raiz = String(req.query.raiz || 'clientes').toLowerCase();
@@ -5754,14 +5853,86 @@ app.get('/api/arquivos/dell/download', authMiddleware, async (req, res) => {
     if (!resolved || !resolved.cleanSub) {
       return res.status(400).json({ error: 'Arquivo inválido.' });
     }
-    const st = await fs.promises.stat(resolved.fullPath).catch(() => null);
+    const st = fs.statSync(resolved.fullPath);
     if (!st || !st.isFile()) {
       return res.status(404).json({ error: 'Arquivo não encontrado no Servidor Dell.' });
     }
-    res.download(resolved.fullPath, path.basename(resolved.fullPath));
+    const nome = path.basename(resolved.cleanSub);
+    res.setHeader('Content-Type', mimePorExtensao(nome));
+    res.setHeader('Content-Disposition', `attachment; filename="${encodeURIComponent(nome)}"`);
+    fs.createReadStream(resolved.fullPath).pipe(res);
   } catch (err) {
     console.error('[Dell SMB Download Error]:', err.message);
     res.status(500).json({ error: 'Erro ao baixar arquivo do Servidor Dell.' });
+  }
+});
+
+// Upload direto de novo arquivo para o Servidor Dell (sem duplicar na VPS)
+app.post('/api/arquivos/dell/upload', authMiddleware, async (req, res) => {
+  try {
+    const { raiz = 'clientes', subpath = '', nome_arquivo, conteudo_base64 } = req.body || {};
+    if (!nome_arquivo || !conteudo_base64) {
+      return res.status(400).json({ error: 'Nome do arquivo e conteúdo são obrigatórios.' });
+    }
+    const safeFileName = path.basename(String(nome_arquivo)).replace(/[<>:"/\\|?*\x00-\x1F]/g, '_').trim();
+    if (!safeFileName) {
+      return res.status(400).json({ error: 'Nome de arquivo inválido.' });
+    }
+
+    const resolvedDir = resolverCaminhoDellSeguro(String(raiz).toLowerCase(), subpath);
+    if (!resolvedDir) {
+      return res.status(400).json({ error: 'Destino inválido ou não permitido.' });
+    }
+
+    if (!fs.existsSync(resolvedDir.fullPath)) {
+      fs.mkdirSync(resolvedDir.fullPath, { recursive: true });
+    }
+
+    const rawBase64 = String(conteudo_base64).includes(',')
+      ? String(conteudo_base64).split(',')[1]
+      : String(conteudo_base64);
+    const buffer = Buffer.from(rawBase64, 'base64');
+
+    const destPath = Buffer.isBuffer(resolvedDir.fullPath)
+      ? Buffer.concat([resolvedDir.fullPath, Buffer.from(path.sep + safeFileName)])
+      : path.join(resolvedDir.fullPath, safeFileName);
+
+    fs.writeFileSync(destPath, buffer);
+    console.log(`📁 [Dell SMB Upload] ${req.user.nome} gravou "${safeFileName}" (${buffer.length} bytes) em ${raiz}/${resolvedDir.cleanSub}`);
+
+    res.status(201).json({
+      ok: true,
+      nome: safeFileName,
+      tamanho: buffer.length,
+      subpath: resolvedDir.cleanSub ? `${resolvedDir.cleanSub}/${safeFileName}` : safeFileName
+    });
+  } catch (err) {
+    console.error('[Dell SMB Upload Error]:', err.message);
+    res.status(500).json({ error: 'Erro ao gravar arquivo no Servidor Dell: ' + err.message });
+  }
+});
+
+// Criar nova subpasta direto no Servidor Dell
+app.post('/api/arquivos/dell/pasta', authMiddleware, async (req, res) => {
+  try {
+    const { raiz = 'clientes', subpath = '', nome_pasta } = req.body || {};
+    const safeFolder = path.basename(String(nome_pasta || '')).replace(/[<>:"/\\|?*\x00-\x1F]/g, '_').trim();
+    if (!safeFolder) {
+      return res.status(400).json({ error: 'Nome da pasta é obrigatório.' });
+    }
+    const resolvedDir = resolverCaminhoDellSeguro(String(raiz).toLowerCase(), subpath);
+    if (!resolvedDir || !fs.existsSync(resolvedDir.fullPath)) {
+      return res.status(400).json({ error: 'Diretório pai não encontrado no Servidor Dell.' });
+    }
+    const destDir = Buffer.isBuffer(resolvedDir.fullPath)
+      ? Buffer.concat([resolvedDir.fullPath, Buffer.from(path.sep + safeFolder)])
+      : path.join(resolvedDir.fullPath, safeFolder);
+
+    fs.mkdirSync(destDir, { recursive: true });
+    res.status(201).json({ ok: true, nome: safeFolder });
+  } catch (err) {
+    console.error('[Dell SMB Mkdir Error]:', err.message);
+    res.status(500).json({ error: 'Erro ao criar pasta no Servidor Dell: ' + err.message });
   }
 });
 
