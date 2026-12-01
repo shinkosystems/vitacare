@@ -2172,14 +2172,18 @@ async function salvarPerfil(e) {
 
     // Atualiza estado local
     usuarioReal = { ...usuarioReal, ...data.operador };
-    localStorage.setItem('vitacare_user', JSON.stringify(usuarioReal));
+    try {
+      localStorage.setItem('vitacare_user', JSON.stringify(usuarioReal));
+    } catch (storageErr) {
+      console.warn('[Perfil] Aviso ao gravar localStorage:', storageErr.message);
+    }
     derivarUsuarioEfetivo();
     atualizarHeaderUsuario();
     fecharModalPerfil();
     alert('Perfil atualizado com sucesso!');
   } catch (err) {
     console.error('Erro ao salvar perfil:', err);
-    alert('Erro de conexão ao salvar perfil');
+    alert('Erro ao salvar perfil: ' + (err.message || 'falha de conexão'));
   }
 }
 

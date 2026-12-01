@@ -276,7 +276,24 @@ app.put('/api/perfil', authMiddleware, async (req, res) => {
     }
 
     if (avatar_url !== undefined) {
-      values.push(avatar_url);
+      let avatarFinal = avatar_url;
+      if (typeof avatar_url === 'string' && avatar_url.startsWith('data:image/')) {
+        const fsLocal = require('fs');
+        const matchMime = avatar_url.match(/^data:image\/(png|jpeg|jpg|webp|gif);base64,/i);
+        const m = matchMime ? matchMime[1].toLowerCase() : 'jpg';
+        const ext = m === 'jpeg' ? '.jpg' : '.' + m;
+        const rawBase64 = avatar_url.split(',')[1] || '';
+        const buffer = Buffer.from(rawBase64, 'base64');
+        const uploadsDir = path.join(__dirname, 'public', 'img', 'uploads');
+        if (!fsLocal.existsSync(uploadsDir)) {
+          fsLocal.mkdirSync(uploadsDir, { recursive: true });
+        }
+        const safeUserId = String(req.user.id).replace(/[^a-zA-Z0-9_-]/g, '');
+        const fileName = `avatar-${safeUserId}-${Date.now()}${ext}`;
+        fsLocal.writeFileSync(path.join(uploadsDir, fileName), buffer);
+        avatarFinal = `img/uploads/${fileName}`;
+      }
+      values.push(avatarFinal);
       fields.push(`avatar_url = $${values.length}`);
     }
 
@@ -2931,7 +2948,24 @@ app.put('/api/admin/operadores/:id', authMiddleware, adminMiddleware, async (req
     }
 
     if (avatar_url !== undefined) {
-      values.push(avatar_url);
+      let avatarFinal = avatar_url;
+      if (typeof avatar_url === 'string' && avatar_url.startsWith('data:image/')) {
+        const fsLocal = require('fs');
+        const matchMime = avatar_url.match(/^data:image\/(png|jpeg|jpg|webp|gif);base64,/i);
+        const m = matchMime ? matchMime[1].toLowerCase() : 'jpg';
+        const ext = m === 'jpeg' ? '.jpg' : '.' + m;
+        const rawBase64 = avatar_url.split(',')[1] || '';
+        const buffer = Buffer.from(rawBase64, 'base64');
+        const uploadsDir = path.join(__dirname, 'public', 'img', 'uploads');
+        if (!fsLocal.existsSync(uploadsDir)) {
+          fsLocal.mkdirSync(uploadsDir, { recursive: true });
+        }
+        const safeUserId = String(req.user.id).replace(/[^a-zA-Z0-9_-]/g, '');
+        const fileName = `avatar-${safeUserId}-${Date.now()}${ext}`;
+        fsLocal.writeFileSync(path.join(uploadsDir, fileName), buffer);
+        avatarFinal = `img/uploads/${fileName}`;
+      }
+      values.push(avatarFinal);
       fields.push(`avatar_url = $${values.length}`);
     }
 
