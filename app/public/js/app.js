@@ -2109,16 +2109,46 @@ function processarFotoPerfil(e) {
   const file = e.target.files[0];
   if (!file) return;
 
-  if (file.size > 5 * 1024 * 1024) {
-    alert('A foto deve ter no máximo 5MB');
+  if (file.size > 15 * 1024 * 1024) {
+    alert('A foto deve ter no máximo 15MB');
     return;
   }
 
   const reader = new FileReader();
   reader.onload = (event) => {
-    fotoPerfilBase64Temp = event.target.result;
-    const previewEl = document.getElementById('perfil-avatar-preview');
-    previewEl.innerHTML = `<img src="${fotoPerfilBase64Temp}" class="w-full h-full object-cover">`;
+    const img = new Image();
+    img.onload = () => {
+      const MAX = 512;
+      let w = img.width;
+      let h = img.height;
+      if (w > MAX || h > MAX) {
+        if (w > h) {
+          h = Math.round((h * MAX) / w);
+          w = MAX;
+        } else {
+          w = Math.round((w * MAX) / h);
+          h = MAX;
+        }
+      }
+      const canvas = document.createElement('canvas');
+      canvas.width = w;
+      canvas.height = h;
+      const ctx = canvas.getContext('2d');
+      ctx.drawImage(img, 0, 0, w, h);
+      fotoPerfilBase64Temp = canvas.toDataURL('image/jpeg', 0.85);
+      const previewEl = document.getElementById('perfil-avatar-preview');
+      if (previewEl) {
+        previewEl.innerHTML = `<img src="${fotoPerfilBase64Temp}" class="w-full h-full object-cover">`;
+      }
+    };
+    img.onerror = () => {
+      fotoPerfilBase64Temp = event.target.result;
+      const previewEl = document.getElementById('perfil-avatar-preview');
+      if (previewEl) {
+        previewEl.innerHTML = `<img src="${fotoPerfilBase64Temp}" class="w-full h-full object-cover">`;
+      }
+    };
+    img.src = event.target.result;
   };
   reader.readAsDataURL(file);
 }
