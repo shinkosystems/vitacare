@@ -1150,7 +1150,7 @@ function gerarSlugColunaKanban(texto) {
 // Listar colunas/status do Kanban
 app.get('/api/kanban/colunas', authMiddleware, async (req, res) => {
   try {
-    const incluirInativas = req.query.incluir_inativas === 'true' && ['admin', 'gestor'].includes(req.user?.perfil);
+    const incluirInativas = req.query.incluir_inativas === 'true' && ['admin', 'gestor'].includes(req.user?.role || req.user?.perfil);
     const where = incluirInativas ? '' : 'WHERE ativo = TRUE';
     const result = await pool.query(
       `SELECT id, slug, titulo, cor, ordem, is_conclusao, ativo, created_at, updated_at
@@ -1167,7 +1167,7 @@ app.get('/api/kanban/colunas', authMiddleware, async (req, res) => {
 
 // Criar nova coluna/status do Kanban (Admin/Gestor)
 app.post('/api/kanban/colunas', authMiddleware, async (req, res) => {
-  if (!['admin', 'gestor'].includes(req.user?.perfil)) {
+  if (!['admin', 'gestor'].includes(req.user?.role || req.user?.perfil)) {
     return res.status(403).json({ error: 'Apenas administradores ou gestores podem gerenciar colunas do Kanban.' });
   }
   const { titulo, slug, cor, is_conclusao } = req.body || {};
@@ -1203,7 +1203,7 @@ app.post('/api/kanban/colunas', authMiddleware, async (req, res) => {
 
 // Reordenar colunas do Kanban (Admin/Gestor)
 app.put('/api/kanban/colunas/reordenar', authMiddleware, async (req, res) => {
-  if (!['admin', 'gestor'].includes(req.user?.perfil)) {
+  if (!['admin', 'gestor'].includes(req.user?.role || req.user?.perfil)) {
     return res.status(403).json({ error: 'Apenas administradores ou gestores podem reordenar colunas.' });
   }
   const { ordens } = req.body || {};
@@ -1233,7 +1233,7 @@ app.put('/api/kanban/colunas/reordenar', authMiddleware, async (req, res) => {
 
 // Editar coluna/status do Kanban (Admin/Gestor)
 app.put('/api/kanban/colunas/:id', authMiddleware, async (req, res) => {
-  if (!['admin', 'gestor'].includes(req.user?.perfil)) {
+  if (!['admin', 'gestor'].includes(req.user?.role || req.user?.perfil)) {
     return res.status(403).json({ error: 'Apenas administradores ou gestores podem editar colunas.' });
   }
   const id = parseInt(req.params.id, 10);
@@ -1268,7 +1268,7 @@ app.put('/api/kanban/colunas/:id', authMiddleware, async (req, res) => {
 
 // Excluir coluna/status do Kanban (Admin/Gestor) — migra cards existentes com segurança
 app.delete('/api/kanban/colunas/:id', authMiddleware, async (req, res) => {
-  if (!['admin', 'gestor'].includes(req.user?.perfil)) {
+  if (!['admin', 'gestor'].includes(req.user?.role || req.user?.perfil)) {
     return res.status(403).json({ error: 'Apenas administradores ou gestores podem excluir colunas.' });
   }
   const id = parseInt(req.params.id, 10);
@@ -2597,6 +2597,66 @@ app.put('/api/plataforma/white-label', authMiddleware, adminMiddleware, async (r
   } catch (err) {
     console.error('❌ [Plataforma WhiteLabel PUT Error]:', err.message);
     return res.status(500).json({ error: 'Erro ao salvar identidade da plataforma: ' + err.message });
+  }
+});
+
+// Upload de logotipo próprio da empresa contratante (PNG, SVG, JPG, WEBP)
+app.post('/api/plataforma/white-label/logo', authMiddleware, adminMiddleware, async (req, res) => {
+  try {
+    const fsLocal = require('fs');
+    const { nome_arquivo, conteudo_base64 } = req.body || {};
+    if (!conteudo_base64 || typeof conteudo_base64 !== 'string') {
+      return res.status(400).json({ error: 'Arquivo de logotipo não fornecido.' });
+    }
+
+    const matchMime = conteudo_base64.match(/^data:image\/(png|jpeg|jpg|webp|svg\+xml);base64,/i);
+    let ext = '';
+    if (matchMime) {
+      const m = matchMime[1].toLowerCase();
+      ext = m === 'svg+xml' ? '.svg' : (m === 'jpeg' ? '.jpg' : '.' + m);
+    } else if (nome_arquivo) {
+      const e = path.extname(String(nome_arquivo)).toLowerCase();
+      if (['.png', '.jpg', '.jpeg', '.webp', '.svg'].includes(e)) {
+        ext = e === '.jpeg' ? '.jpg' : e;
+      }
+    }
+
+    if (!ext) {
+      return res.status(400).json({ error: 'Formato inválido. Envie PNG, SVG, JPG ou WEBP.' });
+    }
+
+    const rawBase64 = conteudo_base64.includes(',') ? conteudo_base64.split(',')[1] : conteudo_base64;
+    const buffer = Buffer.from(rawBase64, 'base64');
+    if (!buffer.length) {
+      return res.status(400).json({ error: 'Arquivo vazio.' });
+    }
+    if (buffer.length > 5 * 1024 * 1024) {
+      return res.status(400).json({ error: 'Logotipo excede o limite de 5 MB.' });
+    }
+
+    const uploadsDir = path.join(__dirname, 'public', 'img', 'uploads');
+    if (!fsLocal.existsSync(uploadsDir)) {
+      fsLocal.mkdirSync(uploadsDir, { recursive: true });
+    }
+
+    const fileName = `logo-contratante-${Date.now()}${ext}`;
+    const destPath = path.join(uploadsDir, fileName);
+    fsLocal.writeFileSync(destPath, buffer);
+
+    const logoUrl = `img/uploads/${fileName}`;
+
+    await pool.query(
+      `UPDATE plataforma_white_label
+       SET logo_url = $1, atualizado_em = NOW()
+       WHERE tenant_id = 'default'`,
+      [logoUrl]
+    );
+
+    console.log(`🎨 [WhiteLabel Logo Upload] ${req.user.email} enviou novo logotipo: ${logoUrl} (${buffer.length} bytes)`);
+    return res.status(201).json({ ok: true, logo_url: logoUrl });
+  } catch (err) {
+    console.error('❌ [Plataforma WhiteLabel Logo Upload Error]:', err.message);
+    return res.status(500).json({ error: 'Erro ao salvar logotipo: ' + err.message });
   }
 });
 
@@ -6398,6 +6458,117 @@ app.post('/api/vitinho/chat', authMiddleware, async (req, res) => {
   }
 });
 
+const { gerarPdfDocumento, formatarDataHojeBR } = require('./pdf_generator');
+const { gerarPdfProfissional } = require('./gotenberg_engine');
+
+// ------------------------------------------------------------------------------
+// NOTIFICAÇÕES EM TEMPO REAL POR USUÁRIO LOGADO E SETOR (ZERO MOCK DATA)
+// ------------------------------------------------------------------------------
+app.get('/api/notificacoes', authMiddleware, async (req, res) => {
+  try {
+    const userId = req.user.id;
+    const setor = req.user.setor_padrao || 'comercial';
+    const isAdmin = req.user.role === 'admin';
+
+    const notificacoes = [];
+
+    // 1. Demandas do Kanban atribuídas ao usuário ou pendentes no seu setor
+    const demQuery = isAdmin
+      ? `SELECT d.id, d.titulo, d.setor, d.prioridade, d.status_coluna, d.prazo_limite, d.responsavel_id,
+                COALESCE(e.nome_fantasia, e.razao_social) as empresa_nome
+         FROM demandas_kanban d
+         LEFT JOIN empresas_clientes e ON e.id = d.empresa_id
+         WHERE COALESCE(d.status_coluna, 'triagem') <> 'concluido'
+         ORDER BY CASE d.prioridade WHEN 'urgente' THEN 1 WHEN 'alta' THEN 2 WHEN 'media' THEN 3 ELSE 4 END, d.created_at DESC
+         LIMIT 8`
+      : `SELECT d.id, d.titulo, d.setor, d.prioridade, d.status_coluna, d.prazo_limite, d.responsavel_id,
+                COALESCE(e.nome_fantasia, e.razao_social) as empresa_nome
+         FROM demandas_kanban d
+         LEFT JOIN empresas_clientes e ON e.id = d.empresa_id
+         WHERE COALESCE(d.status_coluna, 'triagem') <> 'concluido'
+           AND (d.responsavel_id = $1 OR d.setor = $2)
+         ORDER BY (CASE WHEN d.responsavel_id = $1 THEN 0 ELSE 1 END),
+                  CASE d.prioridade WHEN 'urgente' THEN 1 WHEN 'alta' THEN 2 WHEN 'media' THEN 3 ELSE 4 END,
+                  d.created_at DESC
+         LIMIT 8`;
+
+    const demRes = await pool.query(demQuery, isAdmin ? [] : [userId, setor]);
+    demRes.rows.forEach(d => {
+      const paraMim = d.responsavel_id === userId;
+      notificacoes.push({
+        id: `kanban-${d.id}`,
+        tipo: 'kanban',
+        nivel: d.prioridade === 'urgente' ? 'urgente' : (d.prioridade === 'alta' ? 'alerta' : 'info'),
+        titulo: paraMim ? `Atribuída a você: ${d.titulo}` : `[${(d.setor || setor).toUpperCase()}] ${d.titulo}`,
+        descricao: `${d.empresa_nome ? d.empresa_nome + ' • ' : ''}Status: ${(d.status_coluna || 'triagem').replace(/_/g, ' ')}`,
+        destino_aba: 'kanban',
+        alvo_id: d.id
+      });
+    });
+
+    // 2. Conversas WhatsApp aguardando na fila do setor (ou todas para admin)
+    const waQuery = isAdmin
+      ? `SELECT id, contato_nome, telefone_cliente, setor_atual, updated_at
+         FROM conversas_whatsapp
+         WHERE status IN ('aguardando', 'em_atendimento')
+         ORDER BY updated_at DESC LIMIT 5`
+      : `SELECT id, contato_nome, telefone_cliente, setor_atual, updated_at
+         FROM conversas_whatsapp
+         WHERE status IN ('aguardando', 'em_atendimento') AND setor_atual = $1
+         ORDER BY updated_at DESC LIMIT 5`;
+
+    const waRes = await pool.query(waQuery, isAdmin ? [] : [setor]);
+    waRes.rows.forEach(c => {
+      notificacoes.push({
+        id: `wa-${c.id}`,
+        tipo: 'whatsapp',
+        nivel: 'info',
+        titulo: `WhatsApp (${(c.setor_atual || setor).toUpperCase()}): ${c.contato_nome || c.telefone_cliente}`,
+        descricao: 'Conversa ativa aguardando acompanhamento na fila do setor.',
+        destino_aba: 'chat',
+        alvo_id: c.id
+      });
+    });
+
+    // 3. Laudos vencendo nos próximos 30 dias (relevante para técnico, agendamento e admin)
+    if (isAdmin || ['tecnico', 'agendamento'].includes(setor)) {
+      const vencRes = await pool.query(`
+        SELECT v.id, v.tipo_documento, v.data_vencimento,
+               COALESCE(e.nome_fantasia, e.razao_social) as empresa_nome
+        FROM vencimentos_documentos v
+        JOIN empresas_clientes e ON e.id = v.empresa_id
+        WHERE v.data_vencimento >= CURRENT_DATE
+          AND v.data_vencimento <= CURRENT_DATE + INTERVAL '30 days'
+          AND COALESCE(v.status_alerta, 'normal') <> 'renovado'
+        ORDER BY v.data_vencimento ASC
+        LIMIT 5
+      `);
+      vencRes.rows.forEach(v => {
+        const dt = String(v.data_vencimento).slice(0, 10).split('-').reverse().join('-');
+        notificacoes.push({
+          id: `venc-${v.id}`,
+          tipo: 'laudo',
+          nivel: 'alerta',
+          titulo: `Laudo ${v.tipo_documento} vence em ${dt}`,
+          descricao: v.empresa_nome || 'Empresa cliente',
+          destino_aba: 'empresas',
+          alvo_id: v.id
+        });
+      });
+    }
+
+    return res.json({
+      setor,
+      is_admin: isAdmin,
+      total: notificacoes.length,
+      itens: notificacoes
+    });
+  } catch (err) {
+    console.error('❌ [Notificações Error]:', err.message);
+    return res.status(500).json({ error: 'Erro ao carregar notificações' });
+  }
+});
+
 app.get('/api/vitinho/panorama', authMiddleware, async (req, res) => {
   try {
     const panorama = await vitinhoEngine.obterPanoramaGeral(pool);
@@ -6405,6 +6576,228 @@ app.get('/api/vitinho/panorama', authMiddleware, async (req, res) => {
   } catch (err) {
     console.error('❌ [Vitinho Panorama Error]:', err.message);
     return res.status(500).json({ error: 'Erro ao obter panorama: ' + err.message });
+  }
+});
+
+// 1. Monta rascunho editável de PDF a partir dos dados reais do cliente no PostgreSQL
+app.post('/api/vitinho/pdf/rascunho', authMiddleware, async (req, res) => {
+  const { tipo = 'situacao_documental', empresa_id } = req.body || {};
+  try {
+    const ctx = empresa_id ? await vitinhoEngine.obterContextoEmpresa(pool, empresa_id) : null;
+    const emp = ctx?.empresa || null;
+    const nomeEmp = emp ? (emp.nome_fantasia || emp.razao_social) : 'Cliente VitaCare';
+    const nomeSlug = nomeEmp.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-zA-Z0-9]+/g, '_').replace(/^_|_$/g, '').slice(0, 40);
+    const hojeIso = new Date().toISOString().slice(0, 10);
+    const hojeBR = formatarDataHojeBR();
+
+    let titulo = `Relatório de Situação Documental — ${nomeEmp}`;
+    let subtitulo = 'Acompanhamento de Laudos SST (PGR, PCMSO, LTCAT e eSocial)';
+    let resumo = `Apresentamos a posição atualizada dos documentos de Segurança e Saúde do Trabalho (SST) da empresa ${emp ? emp.razao_social : nomeEmp}, conforme registros ativos na base VitaCare Ocupacional em ${hojeBR}.`;
+    let colunas_header = ['Documento / Laudo', 'Observação / Escopo', 'Vencimento', 'Status'];
+    let itens = [];
+    let observacoes = '';
+    let nome_arquivo = `${hojeIso}_Situacao_Documental_${nomeSlug}.pdf`;
+    let raiz_dell_sugerida = 'clientes';
+    let pasta_dell_sugerida = emp?.pasta_dell || '';
+
+    // Pré-preenchimento inteligente das Observações pelo Vitinho com base nos dados reais do cliente
+    const obsLinhas = [];
+    if (emp) {
+      const hojeMs = Date.now();
+      const vencidos = (ctx?.vencimentos || []).filter(v => v.data_vencimento && new Date(v.data_vencimento).getTime() < hojeMs);
+      const aVencer60 = (ctx?.vencimentos || []).filter(v => {
+        if (!v.data_vencimento) return false;
+        const diffDias = (new Date(v.data_vencimento).getTime() - hojeMs) / 86400000;
+        return diffDias >= 0 && diffDias <= 60;
+      });
+      const bloqueadas = (ctx?.demandas || []).filter(d => d.depende_de_id && d.status_bloqueador && d.status_bloqueador !== 'concluido');
+      const abertas = (ctx?.demandas || []).filter(d => d.status_coluna !== 'concluido');
+
+      if (vencidos.length > 0) {
+        obsLinhas.push(`• ATENÇÃO PRIORITÁRIA: Foram identificados ${vencidos.length} documento(s) vencido(s) (${vencidos.map(v => v.tipo_documento).join(', ')}). Recomenda-se regularização imediata para evitar passivos junto ao eSocial (S-2220/S-2240).`);
+      }
+      if (aVencer60.length > 0) {
+        obsLinhas.push(`• RENOVAÇÃO PROGRAMADA: ${aVencer60.length} laudo(s) vencem nos próximos 60 dias (${aVencer60.map(v => v.tipo_documento).join(', ')}). Sugerimos agendar a visita técnica com antecedência.`);
+      }
+      if (bloqueadas.length > 0) {
+        obsLinhas.push(`• TRAVA TÉCNICA PGR → PCMSO: Há ${bloqueadas.length} demanda(s) aguardando a conclusão prévia do PGR para liberação do PCMSO.`);
+      }
+      if (abertas.length > 0 && bloqueadas.length === 0) {
+        obsLinhas.push(`• OPERAÇÃO ATIVA: A conta possui ${abertas.length} demanda(s) em andamento na equipe VitaCare e ${ctx?.total_colaboradores || 0} colaborador(es) vinculados (Grau de Risco ${emp.grau_risco || 1}).`);
+      }
+      if (obsLinhas.length === 0) {
+        obsLinhas.push(`• CONFORMIDADE EM DIA: Não foram detectados laudos vencidos ou bloqueios críticos para ${nomeEmp} na data de emissão (${hojeBR}). Manter o monitoramento contínuo de exames periódicos e eventos eSocial.`);
+      }
+      if (emp.observacoes && String(emp.observacoes).trim()) {
+        obsLinhas.push(`• NOTA CADASTRAL: ${String(emp.observacoes).trim()}`);
+      }
+    } else {
+      obsLinhas.push('• Selecione uma empresa cliente ativa para que o Vitinho preencha automaticamente alertas de vencimento, bloqueios PGR → PCMSO e recomendações técnicas personalizadas.');
+    }
+    observacoes = obsLinhas.join('\n');
+
+    if (tipo === 'raio_x_cliente') {
+      titulo = `Raio-X Executivo — ${nomeEmp}`;
+      subtitulo = `Panorama Cadastral, Laudos e Demandas Operacionais (${ctx?.total_colaboradores || 0} colaboradores)`;
+      resumo = `Relatório executivo consolidado da conta ${emp ? emp.razao_social : nomeEmp} (Grau de Risco ${emp?.grau_risco || 1}), reunindo situação documental e demandas em andamento no fluxo operacional da VitaCare.`;
+      colunas_header = ['Frente / Demanda', 'Tipo / Detalhe', 'Prioridade / Prazo', 'Status Atual'];
+      nome_arquivo = `${hojeIso}_RaioX_Executivo_${nomeSlug}.pdf`;
+
+      if (ctx?.vencimentos?.length) {
+        ctx.vencimentos.forEach(v => {
+          const dt = v.data_vencimento ? String(v.data_vencimento).slice(0, 10).split('-').reverse().join('-') : '—';
+          itens.push({
+            col1: `Laudo ${v.tipo_documento}`,
+            col2: v.observacoes || 'Documento SST vigente/monitorado',
+            col3: dt,
+            col4: (v.status_alerta || 'normal').toUpperCase()
+          });
+        });
+      }
+      if (ctx?.demandas?.length) {
+        ctx.demandas.forEach(d => {
+          itens.push({
+            col1: d.titulo,
+            col2: d.tipo_demanda || 'Demanda operacional',
+            col3: (d.prioridade || 'media').toUpperCase(),
+            col4: (d.status_coluna || 'triagem').toUpperCase()
+          });
+        });
+      }
+    } else if (tipo === 'proposta_comercial') {
+      titulo = `Proposta Comercial de Renovação SST — ${nomeEmp}`;
+      subtitulo = 'PGR (NR-01) • PCMSO (NR-07) • Gestão eSocial (S-2220 / S-2240)';
+      resumo = `A VitaCare Ocupacional apresenta proposta técnica e comercial para elaboração, renovação e gestão contínua dos programas de Segurança e Saúde do Trabalho para ${emp ? emp.razao_social : nomeEmp}, em conformidade com as Normas Regulamentadoras vigentes.`;
+      colunas_header = ['Serviço / Programa', 'Escopo Técnico', 'Periodicidade', 'Investimento'];
+      nome_arquivo = `${hojeIso}_Proposta_Comercial_${nomeSlug}.pdf`;
+      raiz_dell_sugerida = 'propostas';
+      pasta_dell_sugerida = '';
+      itens = [
+        { col1: 'PGR — Programa de Gerenciamento de Riscos (NR-01)', col2: 'Levantamento de perigos, inventário de riscos e plano de ação', col3: 'Anual', col4: 'A definir' },
+        { col1: 'PCMSO — Programa de Controle Médico (NR-07)', col2: 'Coordenação médica ocupacional e grade de exames', col3: 'Anual', col4: 'A definir' },
+        { col1: 'Gestão de Eventos eSocial (SST)', col2: 'Mensageria S-2210, S-2220 e S-2240', col3: 'Mensal', col4: 'Incluso' }
+      ];
+      observacoes = 'Proposta válida por 15 dias a partir da data de emissão. Valores e condições de faturamento podem ser ajustados conforme número final de colaboradores ativos.';
+    } else {
+      // situacao_documental
+      if (ctx?.vencimentos?.length) {
+        itens = ctx.vencimentos.map(v => {
+          const dt = v.data_vencimento ? String(v.data_vencimento).slice(0, 10).split('-').reverse().join('-') : '—';
+          return {
+            col1: v.tipo_documento || 'Laudo SST',
+            col2: v.observacoes || 'Monitoramento contínuo VitaCare',
+            col3: dt,
+            col4: (v.status_alerta || 'normal').toUpperCase()
+          };
+        });
+      }
+    }
+
+    if (itens.length === 0) {
+      itens.push({
+        col1: 'Nenhum registro pendente',
+        col2: 'Adicione ou edite itens manualmente antes de gerar o PDF final',
+        col3: hojeBR,
+        col4: 'OK'
+      });
+    }
+
+    return res.json({
+      tipo,
+      empresa_id: emp?.id || null,
+      empresa_nome: emp ? (emp.razao_social || emp.nome_fantasia) : nomeEmp,
+      cnpj: emp?.cnpj || '',
+      destinatario: emp?.responsavel_rh || 'Departamento de RH / Diretoria',
+      data_emissao: hojeBR,
+      titulo,
+      subtitulo,
+      resumo,
+      colunas_header,
+      itens,
+      observacoes,
+      nome_arquivo,
+      raiz_dell_sugerida,
+      pasta_dell_sugerida
+    });
+  } catch (err) {
+    console.error('❌ [Vitinho PDF Rascunho Error]:', err.message);
+    return res.status(500).json({ error: 'Erro ao montar rascunho de PDF: ' + err.message });
+  }
+});
+
+// 2. Gera PDF em memória via Gotenberg 8 (HTML A4 Vivo ou Modelo Word Oficial .docx)
+app.post('/api/vitinho/pdf/preview', authMiddleware, async (req, res) => {
+  try {
+    const dados = req.body || {};
+    const { pdfBuffer, motor } = await gerarPdfProfissional(dados);
+    const nomeSeguro = String(dados.nome_arquivo || 'Relatorio_VitaCare.pdf')
+      .replace(/[^a-zA-Z0-9._-]/g, '_')
+      .replace(/\.pdf$/i, '') + '.pdf';
+
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('X-VitaCare-PDF-Engine', motor);
+    res.setHeader('Content-Disposition', `inline; filename="${nomeSeguro}"`);
+    return res.send(pdfBuffer);
+  } catch (err) {
+    console.error('❌ [Vitinho PDF Preview Error]:', err.message);
+    return res.status(500).json({ error: 'Erro ao gerar prévia do PDF: ' + err.message });
+  }
+});
+
+// 3. Salva o PDF APENAS COMO NOVO ARQUIVO no Servidor Dell (nunca altera/sobrescreve existentes)
+app.post('/api/vitinho/pdf/salvar-dell', authMiddleware, async (req, res) => {
+  try {
+    const { dados, raiz = 'clientes', subpath = '', nome_arquivo } = req.body || {};
+    if (!dados) return res.status(400).json({ error: 'Dados do documento são obrigatórios.' });
+
+    const dirResolved = resolverCaminhoDellSeguro(raiz, subpath);
+    if (!dirResolved || !fs.existsSync(dirResolved) || !fs.statSync(dirResolved).isDirectory()) {
+      return res.status(404).json({ error: 'Pasta de destino não encontrada no Servidor Dell.' });
+    }
+
+    let baseNome = String(nome_arquivo || dados.nome_arquivo || 'Relatorio_VitaCare.pdf')
+      .replace(/[\/\\:*?"<>|]/g, '_')
+      .trim();
+    if (!baseNome.toLowerCase().endsWith('.pdf')) baseNome += '.pdf';
+
+    // Proteção estrita: NUNCA sobrescrever arquivo existente no servidor Dell
+    let destinoFinal = path.join(dirResolved, baseNome);
+    if (fs.existsSync(destinoFinal)) {
+      const stamp = new Date().toISOString().replace(/[-:T]/g, '').slice(0, 14);
+      baseNome = baseNome.replace(/\.pdf$/i, `_${stamp}.pdf`);
+      destinoFinal = path.join(dirResolved, baseNome);
+    }
+
+    const { pdfBuffer, docxBuffer, motor } = await gerarPdfProfissional(dados);
+    // flag 'wx' garante a nível de sistema operacional que só cria arquivo novo
+    fs.writeFileSync(destinoFinal, pdfBuffer, { flag: 'wx' });
+
+    // Se veio do Modelo Word Oficial (.docx), salva também a versão .docx editável com mesmo nome base
+    let docxRelativo = null;
+    if (docxBuffer) {
+      const nomeDocx = baseNome.replace(/\.pdf$/i, '.docx');
+      const destinoDocx = path.join(dirResolved, nomeDocx);
+      if (!fs.existsSync(destinoDocx)) {
+        fs.writeFileSync(destinoDocx, docxBuffer, { flag: 'wx' });
+        docxRelativo = subpath ? `${subpath.replace(/\/+$/, '')}/${nomeDocx}` : nomeDocx;
+      }
+    }
+
+    const caminhoRelativo = subpath ? `${subpath.replace(/\/+$/, '')}/${baseNome}` : baseNome;
+    return res.status(201).json({
+      ok: true,
+      motor,
+      raiz,
+      nome_arquivo: baseNome,
+      caminho_relativo: caminhoRelativo,
+      docx_relativo: docxRelativo
+    });
+  } catch (err) {
+    if (err.code === 'EEXIST') {
+      return res.status(409).json({ error: 'Arquivo já existe no servidor Dell. Altere o nome para salvar como novo arquivo.' });
+    }
+    console.error('❌ [Vitinho PDF Salvar Dell Error]:', err.message);
+    return res.status(500).json({ error: 'Erro ao salvar novo PDF no Servidor Dell: ' + err.message });
   }
 });
 

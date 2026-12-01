@@ -60,7 +60,7 @@
     }
   </style>
 </head>
-<body class="h-full flex flex-col font-sans antialiased overflow-hidden select-none bg-[#f5f5f7] text-[#1d1d1f]">
+<body class="h-full flex flex-col font-sans antialiased overflow-hidden select-text bg-[#f5f5f7] text-[#1d1d1f]">
 
   <!-- ========================================================================= -->
   <!-- 1. TELA DE LOGIN DO OPERADOR (APPLE LIGHT ARCHITECTURE) -->
@@ -152,6 +152,28 @@
           <i data-feather="eye" class="w-3.5 h-3.5 text-amber-600"></i>
           <select id="seletor-cargo" onchange="alterarVisaoCargo(this.value)"
             class="text-[10px] sm:text-xs font-semibold bg-amber-50 text-amber-800 border border-amber-200 rounded-lg px-1.5 py-1 focus:outline-none max-w-[120px] sm:max-w-none"></select>
+        </div>
+        <!-- Botão de Notificações (Setor & Usuário Logado) -->
+        <div class="relative" id="notificacoes-wrap">
+          <button type="button" onclick="alternarMenuNotificacoes()" title="Notificações do Setor e Usuário"
+            class="relative p-1.5 sm:p-2 rounded-xl text-[#86868b] hover:text-[#1d1d1f] hover:bg-[#ebebed] transition">
+            <i data-feather="bell" class="w-4 h-4"></i>
+            <span id="notificacoes-badge" class="hidden absolute -top-0.5 -right-0.5 min-w-[16px] h-4 px-1 rounded-full bg-amber-600 text-white text-[9px] font-bold flex items-center justify-center shadow-xs">0</span>
+          </button>
+          <div id="notificacoes-dropdown" class="hidden absolute right-0 mt-2 w-80 sm:w-96 bg-white border border-[#e5e5ea] rounded-2xl shadow-2xl z-50 overflow-hidden">
+            <div class="px-4 py-3 border-b border-[#f2f2f7] bg-[#fbfbfd] flex items-center justify-between gap-2">
+              <div>
+                <div class="text-xs font-bold text-[#1d1d1f]">Notificações</div>
+                <div id="notificacoes-subtitulo" class="text-[10px] text-[#86868b]">Setor e demandas atribuídas</div>
+              </div>
+              <button type="button" onclick="carregarNotificacoesHeader()" class="p-1.5 rounded-lg text-[#86868b] hover:text-[#1d1d1f] hover:bg-[#ebebed] transition" title="Atualizar notificações">
+                <i data-feather="refresh-cw" class="w-3.5 h-3.5"></i>
+              </button>
+            </div>
+            <div id="notificacoes-lista" class="max-h-96 overflow-y-auto divide-y divide-[#f2f2f7]">
+              <div class="p-5 text-center text-xs text-[#86868b]">Carregando notificações...</div>
+            </div>
+          </div>
         </div>
         <button onclick="abrirModalPerfil()" class="flex items-center gap-2 px-2 py-1 rounded-xl hover:bg-[#ebebed] transition-all text-left group" title="Meu Perfil">
           <div id="header-user-avatar" class="w-7 h-7 sm:w-8 sm:h-8 rounded-full bg-blue-100 text-[#0071e3] font-bold text-xs flex items-center justify-center border border-blue-200/80 shadow-2xs overflow-hidden shrink-0">
@@ -824,6 +846,19 @@
                 Quando o exame demissional pode ser dispensado pela regra da NR-07?
               </p>
             </button>
+
+            <div class="p-4 rounded-2xl bg-[#fbfbfd] border border-dashed border-amber-300/80 opacity-80 cursor-not-allowed flex flex-col justify-between sm:col-span-2 select-none">
+              <div class="flex items-center justify-between gap-2 mb-1.5">
+                <div class="flex items-center gap-2 text-amber-600">
+                  <i data-feather="file-plus" class="w-4 h-4 text-amber-500"></i>
+                  <span class="text-xs font-bold uppercase tracking-wider text-amber-600">Estúdio de PDF (Visualizar, Editar & Salvar no Dell)</span>
+                </div>
+                <span class="px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-800 border border-amber-200 text-[10px] font-bold uppercase tracking-wider shrink-0">Em Breve</span>
+              </div>
+              <p class="text-xs sm:text-sm text-[#86868b] font-medium leading-snug">
+                Gere Relatório Documental, Raio-X ou Proposta Comercial, edite os dados com prévia ao vivo e salve como novo arquivo no Servidor Dell.
+              </p>
+            </div>
 
           </div>
         </div>
@@ -1576,13 +1611,30 @@
                 </div>
               </div>
 
-              <!-- URL do Logotipo da Plataforma -->
+              <!-- Logotipo Oficial da Plataforma (Upload Próprio) -->
               <div>
-                <label class="block text-xs font-semibold text-slate-700 mb-1">URL do Logotipo Oficial (PNG / SVG com transparência)</label>
-                <input type="text" id="wl-plat-logo" placeholder="img/logo-vitacare.png ou https://sua-empresa.com.br/logo.png"
-                  oninput="atualizarPreviewWhiteLabelPlataforma()"
-                  class="w-full px-3.5 py-2 bg-[#fbfbfd] border border-[#d2d2d7] rounded-xl text-xs text-[#1d1d1f] focus:outline-none focus:border-[#0071e3] transition">
-                <p class="text-[10px] text-[#86868b] mt-1">Este logotipo substitui a marca na barra lateral superior, topo mobile e tela de login.</p>
+                <label class="block text-xs font-semibold text-slate-700 mb-1.5">Logotipo Oficial da Empresa Contratante (PNG / SVG / WEBP)</label>
+                <div class="p-3 bg-[#fbfbfd] border border-[#d2d2d7] rounded-2xl flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div class="flex items-center gap-3 min-w-0">
+                    <div class="h-12 w-28 rounded-xl bg-white border border-[#e5e5ea] flex items-center justify-center p-1.5 shrink-0 shadow-2xs overflow-hidden">
+                      <img id="wl-plat-logo-thumb" src="img/logo-vitacare.png" alt="Logotipo atual" class="max-h-full max-w-full object-contain">
+                    </div>
+                    <div class="min-w-0">
+                      <div id="wl-plat-logo-status" class="text-xs font-semibold text-[#1d1d1f] truncate">Logotipo ativo da plataforma</div>
+                      <p class="text-[10px] text-[#86868b] mt-0.5">PNG ou SVG com fundo transparente (máx. 5 MB).</p>
+                    </div>
+                  </div>
+                  <div class="flex items-center gap-2 shrink-0">
+                    <input type="file" id="wl-plat-logo-file" accept="image/png,image/svg+xml,image/jpeg,image/webp" class="hidden" onchange="enviarLogoWhiteLabelPlataforma(this.files[0])">
+                    <button type="button" id="wl-plat-logo-upload-btn" onclick="document.getElementById('wl-plat-logo-file').click()"
+                      class="px-3.5 py-2 rounded-xl bg-[#0071e3] hover:bg-[#0077ed] text-white text-xs font-semibold flex items-center gap-1.5 shadow-2xs transition active:scale-95">
+                      <i data-feather="upload" class="w-3.5 h-3.5"></i>
+                      <span>Enviar Logotipo</span>
+                    </button>
+                  </div>
+                </div>
+                <input type="hidden" id="wl-plat-logo" value="img/logo-vitacare.png">
+                <p class="text-[10px] text-[#86868b] mt-1">Este logotipo substitui a marca na barra superior, menu mobile e tela de login.</p>
               </div>
 
               <!-- Cores da Marca da Plataforma -->
@@ -3925,5 +3977,247 @@
   <script>
     feather.replace();
   </script>
+  <!-- ======================================================================= -->
+  <!-- MODAL: ESTÚDIO DE PDF DO VITINHO (EDITAR + PRÉVIA AO VIVO + SALVAR DELL) -->
+  <!-- ======================================================================= -->
+  <div id="modal-vitinho-pdf" class="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs hidden flex items-center justify-center p-2 sm:p-4">
+    <div class="bg-[#f5f5f7] w-full max-w-6xl h-[92vh] rounded-3xl shadow-2xl border border-[#e5e5ea] flex flex-col overflow-hidden">
+      <!-- Header -->
+      <div class="px-5 py-3.5 bg-white border-b border-[#e5e5ea] flex items-center justify-between gap-3 shrink-0">
+        <div class="flex items-center gap-2.5 min-w-0">
+          <div class="w-9 h-9 rounded-2xl bg-amber-50 border border-amber-200 flex items-center justify-center text-amber-600 shrink-0">
+            <i data-feather="file-text" class="w-4 h-4"></i>
+          </div>
+          <div class="min-w-0">
+            <h3 class="text-sm sm:text-base font-bold text-[#1d1d1f] truncate">Visualizar, Editar & Salvar PDF — Vitinho</h3>
+            <p class="text-[11px] text-[#86868b] truncate">Edite qualquer campo, confira a prévia real e salve apenas como <strong>novo arquivo</strong> no Servidor Dell.</p>
+          </div>
+        </div>
+        <button onclick="fecharModalPdfVitinho()" class="p-2 rounded-xl text-[#86868b] hover:text-[#1d1d1f] hover:bg-[#f5f5f7] transition">
+          <i data-feather="x" class="w-4 h-4"></i>
+        </button>
+      </div>
+
+      <!-- Corpo Split: Esquerda (Editor) | Direita (Prévia PDF Real) -->
+      <div class="flex-1 flex flex-col lg:flex-row overflow-hidden">
+        <!-- Coluna Esquerda: Formulário Editável -->
+        <div class="w-full lg:w-[46%] overflow-y-auto p-4 sm:p-5 space-y-4 border-b lg:border-b-0 lg:border-r border-[#e5e5ea] bg-white">
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label class="block text-[11px] font-semibold text-[#1d1d1f] mb-1">Modelo de Documento</label>
+              <select id="vpdf-tipo" onchange="trocarModeloPdfVitinho()" class="w-full h-[38px] px-3 rounded-xl bg-[#f5f5f7] border border-[#e5e5ea] text-xs font-medium text-[#1d1d1f] focus:bg-white focus:border-amber-500 outline-none">
+                <option value="proposta_word_oficial">⭐ Proposta Oficial VitaCare (Word .docx → PDF)</option>
+                <option value="situacao_documental">Situação Documental & Vencimentos (A4 Gotenberg)</option>
+                <option value="raio_x_cliente">Raio-X Executivo do Cliente (A4 Gotenberg)</option>
+                <option value="proposta_comercial">Proposta Comercial Rápida (A4 Gotenberg)</option>
+              </select>
+            </div>
+            <div>
+              <label class="block text-[11px] font-semibold text-[#1d1d1f] mb-1">Nome do Novo Arquivo (.pdf)</label>
+              <input id="vpdf-nome-arquivo" type="text" class="w-full h-[38px] px-3 rounded-xl bg-[#f5f5f7] border border-[#e5e5ea] text-xs text-[#1d1d1f] focus:bg-white focus:border-amber-500 outline-none">
+            </div>
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <!-- Dropdown Pesquisável de Clientes Ativos -->
+            <div class="relative" id="vpdf-empresa-combobox">
+              <label class="block text-[11px] font-semibold text-[#1d1d1f] mb-1">Empresa / Cliente (Ativos)</label>
+              <div class="relative">
+                <input id="vpdf-empresa-nome" type="text" autocomplete="off"
+                  onfocus="abrirDropdownEmpresaPdf()"
+                  oninput="filtrarEmpresasPdfVitinho(this.value)"
+                  placeholder="Pesquisar cliente ativo..."
+                  class="w-full h-[38px] pl-3 pr-8 rounded-xl bg-[#f5f5f7] border border-[#e5e5ea] text-xs text-[#1d1d1f] focus:bg-white focus:border-amber-500 outline-none">
+                <button type="button" onclick="alternarDropdownEmpresaPdf()" class="absolute right-2 top-1/2 -translate-y-1/2 text-[#86868b] hover:text-[#1d1d1f] p-1">
+                  <i data-feather="chevron-down" class="w-3.5 h-3.5"></i>
+                </button>
+              </div>
+              <div id="vpdf-empresa-dropdown" class="hidden absolute left-0 right-0 mt-1 bg-white border border-[#e5e5ea] rounded-2xl shadow-xl z-30 overflow-hidden">
+                <div class="p-2 border-b border-[#f2f2f7] bg-[#fbfbfd]">
+                  <input id="vpdf-empresa-busca" type="text" autocomplete="off"
+                    oninput="filtrarEmpresasPdfVitinho(this.value)"
+                    placeholder="Filtrar por nome ou CNPJ..."
+                    class="w-full h-[34px] px-3 rounded-xl bg-white border border-[#e5e5ea] text-xs text-[#1d1d1f] focus:border-amber-500 outline-none">
+                </div>
+                <div id="vpdf-empresa-lista" class="max-h-52 overflow-y-auto divide-y divide-[#f2f2f7]">
+                  <!-- Preenchido via JS -->
+                </div>
+              </div>
+            </div>
+            <div>
+              <label class="block text-[11px] font-semibold text-[#1d1d1f] mb-1">CNPJ</label>
+              <input id="vpdf-cnpj" type="text" class="w-full h-[38px] px-3 rounded-xl bg-[#f5f5f7] border border-[#e5e5ea] text-xs text-[#1d1d1f] focus:bg-white focus:border-amber-500 outline-none">
+            </div>
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label class="block text-[11px] font-semibold text-[#1d1d1f] mb-1">Destinatário / A/C</label>
+              <input id="vpdf-destinatario" type="text" class="w-full h-[38px] px-3 rounded-xl bg-[#f5f5f7] border border-[#e5e5ea] text-xs text-[#1d1d1f] focus:bg-white focus:border-amber-500 outline-none">
+            </div>
+            <div>
+              <label class="block text-[11px] font-semibold text-[#1d1d1f] mb-1">Data de Emissão</label>
+              <input id="vpdf-data" type="text" class="w-full h-[38px] px-3 rounded-xl bg-[#f5f5f7] border border-[#e5e5ea] text-xs text-[#1d1d1f] focus:bg-white focus:border-amber-500 outline-none">
+            </div>
+          </div>
+
+          <div>
+            <label class="block text-[11px] font-semibold text-[#1d1d1f] mb-1">Título Principal</label>
+            <input id="vpdf-titulo" type="text" class="w-full h-[38px] px-3 rounded-xl bg-[#f5f5f7] border border-[#e5e5ea] text-xs font-semibold text-[#1d1d1f] focus:bg-white focus:border-amber-500 outline-none">
+          </div>
+
+          <div>
+            <label class="block text-[11px] font-semibold text-[#1d1d1f] mb-1">Subtítulo</label>
+            <input id="vpdf-subtitulo" type="text" class="w-full h-[38px] px-3 rounded-xl bg-[#f5f5f7] border border-[#e5e5ea] text-xs text-[#1d1d1f] focus:bg-white focus:border-amber-500 outline-none">
+          </div>
+
+          <div>
+            <label class="block text-[11px] font-semibold text-[#1d1d1f] mb-1">Resumo Executivo</label>
+            <textarea id="vpdf-resumo" rows="3" class="w-full p-3 rounded-xl bg-[#f5f5f7] border border-[#e5e5ea] text-xs text-[#1d1d1f] leading-relaxed focus:bg-white focus:border-amber-500 outline-none resize-y"></textarea>
+          </div>
+
+          <!-- Itens Editáveis da Tabela -->
+          <div class="space-y-2">
+            <div class="flex items-center justify-between">
+              <label class="text-[11px] font-bold uppercase tracking-wider text-[#86868b]">Itens da Tabela (Editáveis)</label>
+              <button onclick="adicionarItemPdfVitinho()" class="px-2.5 py-1 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-700 text-[11px] font-semibold transition">+ Adicionar Linha</button>
+            </div>
+            <div id="vpdf-itens-lista" class="space-y-2"></div>
+          </div>
+
+          <div>
+            <label class="block text-[11px] font-semibold text-[#1d1d1f] mb-1">Observações & Próximos Passos (Pré-preenchido pelo Vitinho)</label>
+            <textarea id="vpdf-observacoes" rows="4" class="w-full p-3 rounded-xl bg-[#f5f5f7] border border-[#e5e5ea] text-xs text-[#1d1d1f] leading-relaxed focus:bg-white focus:border-amber-500 outline-none resize-y"></textarea>
+          </div>
+
+          <!-- Destino no Servidor Dell -->
+          <div class="p-3.5 rounded-2xl bg-amber-50/70 border border-amber-200/80 space-y-2.5">
+            <div class="flex items-center gap-1.5 text-amber-800 text-xs font-bold">
+              <i data-feather="hard-drive" class="w-3.5 h-3.5"></i>
+              <span>Salvar Novo Arquivo no Servidor Dell (Somente Inserção)</span>
+            </div>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              <div>
+                <label class="block text-[10px] font-semibold text-amber-900 mb-1">Raiz Dell</label>
+                <select id="vpdf-dell-raiz" class="w-full h-[38px] px-3 rounded-xl bg-white border border-amber-200 text-xs text-[#1d1d1f] outline-none">
+                  <option value="clientes">clientes</option>
+                  <option value="propostas">propostas</option>
+                  <option value="contratos">contratos</option>
+                </select>
+              </div>
+              <div>
+                <label class="block text-[10px] font-semibold text-amber-900 mb-1">Subpasta (opcional)</label>
+                <input id="vpdf-dell-subpath" type="text" placeholder="Ex: NOME_DO_CLIENTE" class="w-full h-[38px] px-3 rounded-xl bg-white border border-amber-200 text-xs text-[#1d1d1f] outline-none">
+              </div>
+            </div>
+            <p class="text-[10px] text-amber-800/90">Proteção ativa: nenhum arquivo existente será alterado ou sobrescrito no servidor Dell.</p>
+          </div>
+        </div>
+
+        <!-- Coluna Direita: Pré-Visualização Real do PDF -->
+        <div class="w-full lg:w-[54%] flex flex-col bg-[#e5e5ea] overflow-hidden">
+          <div class="px-4 py-2.5 bg-white/90 border-b border-[#e5e5ea] flex items-center justify-between gap-2 shrink-0">
+            <span id="vpdf-preview-status" class="text-xs font-semibold text-[#1d1d1f]">Pré-visualização do PDF</span>
+            <button onclick="atualizarPreviewPdfVitinho()" class="px-3 py-1.5 rounded-xl bg-[#f5f5f7] hover:bg-[#e5e5ea] text-[#1d1d1f] text-xs font-semibold flex items-center gap-1.5 transition">
+              <i data-feather="refresh-cw" class="w-3.5 h-3.5"></i>
+              <span>Atualizar Prévia</span>
+            </button>
+          </div>
+          <div class="flex-1 relative">
+            <iframe id="vpdf-iframe" class="w-full h-full border-0 bg-white"></iframe>
+          </div>
+        </div>
+      </div>
+
+      <!-- Rodapé de Ações -->
+      <div class="px-5 py-3 bg-white border-t border-[#e5e5ea] flex flex-wrap items-center justify-between gap-3 shrink-0">
+        <span id="vpdf-feedback" class="text-xs font-medium text-[#86868b]"></span>
+        <div class="flex items-center gap-2.5 ml-auto">
+          <button onclick="baixarPdfVitinho()" class="px-4 py-2 rounded-xl bg-[#f5f5f7] hover:bg-[#e5e5ea] text-[#1d1d1f] text-xs font-semibold flex items-center gap-1.5 transition">
+            <i data-feather="download" class="w-3.5 h-3.5"></i>
+            <span>Baixar PDF</span>
+          </button>
+          <button id="vpdf-btn-salvar-dell" onclick="salvarPdfNoServidorDell()" class="px-4 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold shadow-xs flex items-center gap-1.5 transition">
+            <i data-feather="save" class="w-3.5 h-3.5"></i>
+            <span>Salvar Novo no Servidor Dell</span>
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ======================================================================= -->
+  <!-- FAB + CHAT FLUTUANTE DO COPILOTO VITINHO (ESTILO CHAT DE SUPORTE)        -->
+  <!-- ======================================================================= -->
+  <div id="vitinho-fab-root" class="fixed bottom-5 right-5 z-40 flex flex-col items-end gap-3">
+    <!-- Janela Flutuante de Chat -->
+    <div id="vitinho-fab-window" class="hidden w-[92vw] sm:w-[390px] h-[540px] max-h-[80vh] bg-white border border-[#e5e5ea] rounded-3xl shadow-2xl flex flex-col overflow-hidden">
+      <!-- Header do Chat Flutuante -->
+      <div class="px-4 py-3 bg-[#0f2942] text-white flex items-center justify-between gap-2 shrink-0 border-b-2 border-amber-500">
+        <div class="flex items-center gap-2.5 min-w-0">
+          <div class="w-8 h-8 rounded-xl bg-amber-500 text-white flex items-center justify-center shrink-0 shadow-xs">
+            <i data-feather="sparkles" class="w-4 h-4"></i>
+          </div>
+          <div class="min-w-0">
+            <div class="text-xs font-bold leading-tight truncate">Copiloto Vitinho</div>
+            <div class="text-[10px] text-slate-300 truncate">Suporte SST • NRs 2026 & Base Real</div>
+          </div>
+        </div>
+        <div class="flex items-center gap-1 shrink-0">
+          <button type="button" onclick="alternarChatVitinhoFab(false); trocarAbaPrincipal('vitinho');" title="Abrir em tela cheia"
+            class="p-1.5 rounded-lg text-slate-300 hover:text-white hover:bg-white/10 transition">
+            <i data-feather="maximize-2" class="w-3.5 h-3.5"></i>
+          </button>
+          <button type="button" onclick="alternarChatVitinhoFab(false)" title="Minimizar"
+            class="p-1.5 rounded-lg text-slate-300 hover:text-white hover:bg-white/10 transition">
+            <i data-feather="x" class="w-4 h-4"></i>
+          </button>
+        </div>
+      </div>
+
+      <!-- Barra de Contexto Rápido -->
+      <div class="px-3 py-2 bg-[#f5f5f7] border-b border-[#e5e5ea] flex items-center gap-2 shrink-0">
+        <select id="vitinho-fab-empresa" class="flex-1 h-8 px-2.5 rounded-xl bg-white border border-[#e5e5ea] text-[11px] text-[#1d1d1f] outline-none focus:border-amber-500">
+          <option value="">🌐 Toda a Base (Todas as Empresas)</option>
+        </select>
+        <button type="button" onclick="limparChatVitinhoFab()" title="Nova conversa" class="h-8 px-2.5 rounded-xl bg-white border border-[#e5e5ea] text-[11px] font-semibold text-[#86868b] hover:text-[#1d1d1f] transition">
+          Limpar
+        </button>
+      </div>
+
+      <!-- Mensagens -->
+      <div id="vitinho-fab-messages" class="flex-1 overflow-y-auto p-3.5 space-y-3 bg-[#fbfbfd] select-text">
+        <div class="p-3 rounded-2xl bg-white border border-[#e5e5ea] text-xs text-[#1d1d1f] space-y-2 shadow-2xs">
+          <p class="font-semibold text-[#0f2942]">Olá! Sou o Vitinho 👋</p>
+          <p class="text-[11px] text-[#6e6e73] leading-relaxed">Pergunte sobre prazos de PGR/PCMSO, clientes, demandas do Kanban ou qualquer uma das 36 NRs ativas em 2026.</p>
+          <div class="flex flex-wrap gap-1.5 pt-1">
+            <button type="button" onclick="enviarPromptRapidoFab('Quais empresas têm PGR ou PCMSO vencendo nos próximos 30 dias?')" class="px-2.5 py-1 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-800 text-[10px] font-semibold transition">Vencimentos 30d</button>
+            <button type="button" onclick="enviarPromptRapidoFab('Quais laudos estão vencidos?')" class="px-2.5 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 text-[10px] font-semibold transition">Laudos Vencidos</button>
+            <button type="button" onclick="enviarPromptRapidoFab('Quando o exame demissional pode ser dispensado segundo o item 7.5.11 da NR-07?')" class="px-2.5 py-1 rounded-lg bg-blue-50 hover:bg-blue-100 text-[#0071e3] text-[10px] font-semibold transition">NR-07 Demissional</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Input -->
+      <form onsubmit="event.preventDefault(); enviarMensagemVitinhoFab();" class="p-2.5 bg-white border-t border-[#e5e5ea] flex items-center gap-2 shrink-0">
+        <input id="vitinho-fab-input" type="text" placeholder="Pergunte ao Vitinho..."
+          class="flex-1 h-9 px-3 rounded-xl bg-[#f5f5f7] border border-[#e5e5ea] text-xs text-[#1d1d1f] focus:bg-white focus:border-amber-500 outline-none">
+        <button type="submit" class="h-9 w-9 rounded-xl bg-amber-600 hover:bg-amber-700 text-white flex items-center justify-center shadow-xs transition shrink-0" title="Enviar">
+          <i data-feather="send" class="w-3.5 h-3.5"></i>
+        </button>
+      </form>
+    </div>
+
+    <!-- Botão Flutuante (FAB) -->
+    <button id="vitinho-fab-btn" type="button" onclick="alternarChatVitinhoFab()"
+      class="h-14 px-4 rounded-full bg-[#0f2942] hover:bg-[#163a5f] text-white shadow-xl border-2 border-amber-500 flex items-center gap-2.5 transition-all hover:scale-105 active:scale-95"
+      title="Abrir Copiloto Vitinho">
+      <span class="w-8 h-8 rounded-full bg-amber-500 text-white flex items-center justify-center shrink-0">
+        <i data-feather="sparkles" class="w-4 h-4"></i>
+      </span>
+      <span class="text-xs font-bold tracking-tight pr-1 hidden sm:inline">Vitinho IA</span>
+    </button>
+  </div>
+
 </body>
 </html>

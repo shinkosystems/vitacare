@@ -3666,11 +3666,22 @@ function atualizarPreviewWhiteLabelPlataforma() {
   const corPrimaria = document.getElementById('wl-plat-cor-primaria')?.value || '#0071e3';
   const rodape = (document.getElementById('wl-plat-rodape')?.value || '').trim() || 'VitaCare Ocupacional • Todos os direitos reservados';
 
-  // Preview Mini Logo
+  // Preview Mini Logo e Miniatura do Formulário
   const imgLogo = document.getElementById('preview-plat-logo-img');
   if (imgLogo) {
     imgLogo.src = logoUrl;
     imgLogo.alt = nome;
+  }
+  const imgThumb = document.getElementById('wl-plat-logo-thumb');
+  if (imgThumb) {
+    imgThumb.src = logoUrl;
+    imgThumb.alt = nome;
+  }
+  const logoStatus = document.getElementById('wl-plat-logo-status');
+  if (logoStatus) {
+    logoStatus.textContent = logoUrl === 'img/logo-vitacare.png'
+      ? 'Logotipo oficial padrão VitaCare'
+      : 'Logotipo personalizado enviado';
   }
 
   // Preview Títulos e Textos
@@ -3697,6 +3708,77 @@ function sincronizarCorPlataformaPicker(cor) {
   const hexInput = document.getElementById('wl-plat-cor-primaria-hex');
   if (hexInput) hexInput.value = (cor || '#0071e3').toUpperCase();
   atualizarPreviewWhiteLabelPlataforma();
+}
+
+async function enviarLogoWhiteLabelPlataforma(file) {
+  if (!file) return;
+  const feedback = document.getElementById('wl-plat-feedback-msg');
+  const btn = document.getElementById('wl-plat-logo-upload-btn');
+  const fileInput = document.getElementById('wl-plat-logo-file');
+
+  if (file.size > 5 * 1024 * 1024) {
+    if (feedback) {
+      feedback.textContent = '❌ O logotipo deve ter no máximo 5 MB.';
+      feedback.className = 'text-xs text-rose-600 font-semibold';
+      feedback.classList.remove('hidden');
+    }
+    if (fileInput) fileInput.value = '';
+    return;
+  }
+
+  const reader = new FileReader();
+  reader.onload = async () => {
+    try {
+      if (btn) {
+        btn.disabled = true;
+        btn.innerHTML = '<span>Enviando...</span>';
+      }
+      const tk = localStorage.getItem('vitacare_token');
+      const res = await fetch(`${API_BASE}/api/plataforma/white-label/logo`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${tk}`
+        },
+        body: JSON.stringify({
+          nome_arquivo: file.name,
+          conteudo_base64: reader.result
+        })
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Falha ao enviar logotipo');
+
+      const elLogo = document.getElementById('wl-plat-logo');
+      if (elLogo) elLogo.value = data.logo_url;
+
+      if (configWhiteLabelPlataforma) {
+        configWhiteLabelPlataforma.logo_url = data.logo_url;
+        aplicarWhiteLabelNaInterface(configWhiteLabelPlataforma);
+      }
+      atualizarPreviewWhiteLabelPlataforma();
+
+      if (feedback) {
+        feedback.textContent = '✅ Logotipo enviado e aplicado com sucesso!';
+        feedback.className = 'text-xs text-emerald-600 font-semibold';
+        feedback.classList.remove('hidden');
+        setTimeout(() => feedback.classList.add('hidden'), 4000);
+      }
+    } catch (err) {
+      if (feedback) {
+        feedback.textContent = '❌ Erro no upload: ' + err.message;
+        feedback.className = 'text-xs text-rose-600 font-semibold';
+        feedback.classList.remove('hidden');
+      }
+    } finally {
+      if (btn) {
+        btn.disabled = false;
+        btn.innerHTML = '<i data-feather="upload" class="w-3.5 h-3.5"></i><span>Enviar Logotipo</span>';
+        if (window.feather) feather.replace();
+      }
+      if (fileInput) fileInput.value = '';
+    }
+  };
+  reader.readAsDataURL(file);
 }
 
 function sincronizarCorPlataformaHex(hex) {
