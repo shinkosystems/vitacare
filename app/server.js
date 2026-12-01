@@ -1134,8 +1134,179 @@ app.patch('/api/conversas/:id', authMiddleware, async (req, res) => {
 });
 
 // ------------------------------------------------------------------------------
-// 4. ROTAS DO QUADRO KANBAN (Demandas & Tarefas)
+// 4. ROTAS DO QUADRO KANBAN (Demandas & Tarefas + Colunas/Status Editáveis)
 // ------------------------------------------------------------------------------
+
+function gerarSlugColunaKanban(texto) {
+  return String(texto || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '_')
+    .replace(/^_+|_+$/g, '')
+    .slice(0, 50);
+}
+
+// Listar colunas/status do Kanban
+app.get('/api/kanban/colunas', authMiddleware, async (req, res) => {
+  try {
+    const incluirInativas = req.query.incluir_inativas === 'true' && ['admin', 'gestor'].includes(req.user?.perfil);
+    const where = incluirInativas ? '' : 'WHERE ativo = TRUE';
+    const result = await pool.query(
+      `SELECT id, slug, titulo, cor, ordem, is_conclusao, ativo, created_at, updated_at
+       FROM kanban_colunas
+       ${where}
+       ORDER BY ordem ASC, id ASC`
+    );
+    return res.json(result.rows);
+  } catch (err) {
+    console.error('[Kanban Colunas List Error]:', err);
+    return res.status(500).json({ error: 'Erro ao listar colunas do Kanban' });
+  }
+});
+
+// Criar nova coluna/status do Kanban (Admin/Gestor)
+app.post('/api/kanban/colunas', authMiddleware, async (req, res) => {
+  if (!['admin', 'gestor'].includes(req.user?.perfil)) {
+    return res.status(403).json({ error: 'Apenas administradores ou gestores podem gerenciar colunas do Kanban.' });
+  }
+  const { titulo, slug, cor, is_conclusao } = req.body || {};
+  if (!titulo || !String(titulo).trim()) {
+    return res.status(400).json({ error: 'O título da coluna é obrigatório.' });
+  }
+  const slugFinal = gerarSlugColunaKanban(slug || titulo);
+  if (!slugFinal) {
+    return res.status(400).json({ error: 'Não foi possível gerar um identificador válido para a coluna.' });
+  }
+  const coresPermitidas = ['amber', 'blue', 'sky', 'emerald', 'violet', 'rose', 'orange', 'slate'];
+  const corFinal = coresPermitidas.includes(cor) ? cor : 'amber';
+
+  try {
+    const maxRes = await pool.query('SELECT COALESCE(MAX(ordem), 0) AS max_ordem FROM kanban_colunas');
+    const novaOrdem = parseInt(maxRes.rows[0]?.max_ordem || 0, 10) + 1;
+
+    const result = await pool.query(
+      `INSERT INTO kanban_colunas (slug, titulo, cor, ordem, is_conclusao, ativo)
+       VALUES ($1, $2, $3, $4, $5, TRUE)
+       RETURNING *`,
+      [slugFinal, String(titulo).trim(), corFinal, novaOrdem, Boolean(is_conclusao)]
+    );
+    return res.status(201).json(result.rows[0]);
+  } catch (err) {
+    if (err.code === '23505') {
+      return res.status(409).json({ error: 'Já existe uma coluna com este identificador (slug).' });
+    }
+    console.error('[Kanban Coluna Create Error]:', err);
+    return res.status(500).json({ error: 'Erro ao criar coluna do Kanban' });
+  }
+});
+
+// Reordenar colunas do Kanban (Admin/Gestor)
+app.put('/api/kanban/colunas/reordenar', authMiddleware, async (req, res) => {
+  if (!['admin', 'gestor'].includes(req.user?.perfil)) {
+    return res.status(403).json({ error: 'Apenas administradores ou gestores podem reordenar colunas.' });
+  }
+  const { ordens } = req.body || {};
+  if (!Array.isArray(ordens) || ordens.length === 0) {
+    return res.status(400).json({ error: 'Lista de ordens inválida.' });
+  }
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    for (const item of ordens) {
+      await client.query(
+        'UPDATE kanban_colunas SET ordem = $1, updated_at = NOW() WHERE id = $2',
+        [parseInt(item.ordem, 10) || 0, parseInt(item.id, 10)]
+      );
+    }
+    await client.query('COMMIT');
+    const result = await pool.query('SELECT * FROM kanban_colunas ORDER BY ordem ASC, id ASC');
+    return res.json(result.rows);
+  } catch (err) {
+    await client.query('ROLLBACK');
+    console.error('[Kanban Colunas Reorder Error]:', err);
+    return res.status(500).json({ error: 'Erro ao reordenar colunas do Kanban' });
+  } finally {
+    client.release();
+  }
+});
+
+// Editar coluna/status do Kanban (Admin/Gestor)
+app.put('/api/kanban/colunas/:id', authMiddleware, async (req, res) => {
+  if (!['admin', 'gestor'].includes(req.user?.perfil)) {
+    return res.status(403).json({ error: 'Apenas administradores ou gestores podem editar colunas.' });
+  }
+  const id = parseInt(req.params.id, 10);
+  const { titulo, cor, ordem, is_conclusao, ativo } = req.body || {};
+  const coresPermitidas = ['amber', 'blue', 'sky', 'emerald', 'violet', 'rose', 'orange', 'slate'];
+
+  try {
+    const curRes = await pool.query('SELECT * FROM kanban_colunas WHERE id = $1', [id]);
+    if (curRes.rows.length === 0) {
+      return res.status(404).json({ error: 'Coluna não encontrada.' });
+    }
+    const cur = curRes.rows[0];
+    const novoTitulo = titulo !== undefined && String(titulo).trim() ? String(titulo).trim() : cur.titulo;
+    const novaCor = cor !== undefined && coresPermitidas.includes(cor) ? cor : cur.cor;
+    const novaOrdem = ordem !== undefined ? parseInt(ordem, 10) : cur.ordem;
+    const novoIsConclusao = is_conclusao !== undefined ? Boolean(is_conclusao) : cur.is_conclusao;
+    const novoAtivo = ativo !== undefined ? Boolean(ativo) : cur.ativo;
+
+    const result = await pool.query(
+      `UPDATE kanban_colunas
+       SET titulo = $1, cor = $2, ordem = $3, is_conclusao = $4, ativo = $5, updated_at = NOW()
+       WHERE id = $6
+       RETURNING *`,
+      [novoTitulo, novaCor, novaOrdem, novoIsConclusao, novoAtivo, id]
+    );
+    return res.json(result.rows[0]);
+  } catch (err) {
+    console.error('[Kanban Coluna Update Error]:', err);
+    return res.status(500).json({ error: 'Erro ao atualizar coluna do Kanban' });
+  }
+});
+
+// Excluir coluna/status do Kanban (Admin/Gestor) — migra cards existentes com segurança
+app.delete('/api/kanban/colunas/:id', authMiddleware, async (req, res) => {
+  if (!['admin', 'gestor'].includes(req.user?.perfil)) {
+    return res.status(403).json({ error: 'Apenas administradores ou gestores podem excluir colunas.' });
+  }
+  const id = parseInt(req.params.id, 10);
+  const { mover_para_slug } = req.body || {};
+
+  try {
+    const todasRes = await pool.query('SELECT * FROM kanban_colunas ORDER BY ordem ASC, id ASC');
+    const alvo = todasRes.rows.find(c => c.id === id);
+    if (!alvo) {
+      return res.status(404).json({ error: 'Coluna não encontrada.' });
+    }
+    const restantesAtivas = todasRes.rows.filter(c => c.id !== id && c.ativo);
+    if (restantesAtivas.length === 0) {
+      return res.status(400).json({ error: 'Não é possível excluir a última coluna ativa do Kanban.' });
+    }
+
+    const destinoSlug = (mover_para_slug && restantesAtivas.some(c => c.slug === mover_para_slug))
+      ? mover_para_slug
+      : restantesAtivas[0].slug;
+
+    // Migra eventuais cards que estavam nesta coluna para a coluna de destino
+    const moved = await pool.query(
+      'UPDATE demandas_kanban SET status_coluna = $1, updated_at = CURRENT_TIMESTAMP WHERE status_coluna = $2',
+      [destinoSlug, alvo.slug]
+    );
+
+    await pool.query('DELETE FROM kanban_colunas WHERE id = $1', [id]);
+    return res.json({
+      deleted: true,
+      slug_removido: alvo.slug,
+      cards_migrados: moved.rowCount || 0,
+      migrado_para: destinoSlug
+    });
+  } catch (err) {
+    console.error('[Kanban Coluna Delete Error]:', err);
+    return res.status(500).json({ error: 'Erro ao excluir coluna do Kanban' });
+  }
+});
 
 // Helper [VITA-DEM-08]: Verifica se a demanda pré-requisito (ex: PGR -> PCMSO) já foi concluída
 async function verificarTravaDependenciaKanban(dependeDeId) {
@@ -6311,11 +6482,46 @@ function iniciarAgendadorOutlook() {
   }, 15 * 60 * 1000);
 }
 
+async function garantirTabelaKanbanColunas() {
+  try {
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS kanban_colunas (
+        id SERIAL PRIMARY KEY,
+        slug VARCHAR(60) UNIQUE NOT NULL,
+        titulo VARCHAR(100) NOT NULL,
+        cor VARCHAR(30) NOT NULL DEFAULT 'amber',
+        ordem INTEGER NOT NULL DEFAULT 0,
+        is_conclusao BOOLEAN NOT NULL DEFAULT FALSE,
+        ativo BOOLEAN NOT NULL DEFAULT TRUE,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      );
+    `);
+
+    const countRes = await pool.query('SELECT COUNT(*)::int AS total FROM kanban_colunas');
+    if ((countRes.rows[0]?.total || 0) === 0) {
+      await pool.query(`
+        INSERT INTO kanban_colunas (slug, titulo, cor, ordem, is_conclusao, ativo)
+        VALUES
+          ('triagem', 'Triagem / Novas', 'amber', 1, FALSE, TRUE),
+          ('em_agendamento', 'Em Agendamento', 'blue', 2, FALSE, TRUE),
+          ('aguardando_exame', 'Aguardando Exame / Laudo', 'sky', 3, FALSE, TRUE),
+          ('concluido', 'Concluído', 'emerald', 4, TRUE, TRUE)
+        ON CONFLICT (slug) DO NOTHING;
+      `);
+    }
+    console.log('✅ [VTC-KANBAN-CUSTOM] Tabela kanban_colunas pronta');
+  } catch (err) {
+    console.error('❌ [VTC-KANBAN-CUSTOM] Erro ao inicializar kanban_colunas:', err.message);
+  }
+}
+
 app.listen(PORT, '0.0.0.0', async () => {
   console.log(`[VitaCare Central Atendimento] Rodando na porta ${PORT}`);
   console.log(`[Soberano Mode]: Conectado ao PostgreSQL em ${process.env.PGHOST || '127.0.0.1'}:${process.env.PGPORT || '5432'}`);
   await garantirTabelaTransferenciasSeletivas();
   await garantirSchemaEmailCorporativo();
   await garantirSchemaCalendarioEPgrPcmso();
+  await garantirTabelaKanbanColunas();
   iniciarAgendadorOutlook();
 });

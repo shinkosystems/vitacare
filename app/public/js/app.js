@@ -1553,10 +1553,64 @@ function filtrarKanbanSetor(setor) {
   carregarKanban();
 }
 
+let kanbanColunas = [
+  { id: 1, slug: 'triagem', titulo: 'Triagem / Novas', cor: 'amber', ordem: 1, is_conclusao: false, ativo: true },
+  { id: 2, slug: 'em_agendamento', titulo: 'Em Agendamento', cor: 'blue', ordem: 2, is_conclusao: false, ativo: true },
+  { id: 3, slug: 'aguardando_exame', titulo: 'Aguardando Exame / Laudo', cor: 'sky', ordem: 3, is_conclusao: false, ativo: true },
+  { id: 4, slug: 'concluido', titulo: 'Concluído', cor: 'emerald', ordem: 4, is_conclusao: true, ativo: true }
+];
+
+const KANBAN_CORES_MAP = {
+  amber:   { text: 'text-amber-700',   dot: 'bg-amber-500',   badge: 'bg-amber-50 text-amber-800 border-amber-200/80' },
+  orange:  { text: 'text-orange-700',  dot: 'bg-orange-500',  badge: 'bg-orange-50 text-orange-800 border-orange-200/80' },
+  blue:    { text: 'text-[#0071e3]',   dot: 'bg-[#0071e3]',   badge: 'bg-blue-50 text-[#0071e3] border-blue-200/80' },
+  sky:     { text: 'text-sky-700',     dot: 'bg-sky-500',     badge: 'bg-sky-50 text-sky-800 border-sky-200/80' },
+  violet:  { text: 'text-violet-700',  dot: 'bg-violet-500',  badge: 'bg-violet-50 text-violet-800 border-violet-200/80' },
+  rose:    { text: 'text-rose-700',    dot: 'bg-rose-500',    badge: 'bg-rose-50 text-rose-800 border-rose-200/80' },
+  emerald: { text: 'text-emerald-700', dot: 'bg-emerald-500', badge: 'bg-emerald-50 text-emerald-800 border-emerald-200/80' },
+  slate:   { text: 'text-slate-700',   dot: 'bg-slate-500',   badge: 'bg-slate-100 text-slate-700 border-slate-200' }
+};
+
+function obterEstiloCorKanban(cor) {
+  return KANBAN_CORES_MAP[cor] || KANBAN_CORES_MAP.amber;
+}
+
+async function carregarColunasKanban() {
+  if (!token) return kanbanColunas;
+  try {
+    const res = await fetch(`${API_BASE}/api/kanban/colunas`, {
+      headers: { 'Authorization': `Bearer ${token}` }
+    });
+    if (res.ok) {
+      const cols = await res.json();
+      if (Array.isArray(cols) && cols.length > 0) {
+        kanbanColunas = cols;
+      }
+    }
+  } catch (err) {
+    console.error('Erro ao carregar colunas do Kanban:', err);
+  }
+  popularSelectColunasKanban();
+  return kanbanColunas;
+}
+
+function popularSelectColunasKanban() {
+  const sel = document.getElementById('detalhe-coluna');
+  if (!sel) return;
+  const valorAtual = sel.value;
+  sel.innerHTML = kanbanColunas.map(c =>
+    `<option value="${escapeHTML(c.slug)}">${escapeHTML(c.titulo)}</option>`
+  ).join('');
+  if (valorAtual && kanbanColunas.some(c => c.slug === valorAtual)) {
+    sel.value = valorAtual;
+  }
+}
+
 async function carregarKanban() {
   if (!token) return;
 
   try {
+    await carregarColunasKanban();
     const res = await fetch(`${API_BASE}/api/kanban?setor=${kanbanSetorFiltro}`, {
       headers: { 'Authorization': `Bearer ${token}` }
     });
@@ -1571,25 +1625,46 @@ async function carregarKanban() {
 }
 
 function renderizarKanban(demandas) {
-  const colunas = {
-    triagem: document.getElementById('coluna-triagem'),
-    em_agendamento: document.getElementById('coluna-em_agendamento'),
-    aguardando_exame: document.getElementById('coluna-aguardando_exame'),
-    concluido: document.getElementById('coluna-concluido'),
-  };
+  const board = document.getElementById('kanban-board-container');
+  if (!board) return;
 
-  const contadores = {
-    triagem: 0,
-    em_agendamento: 0,
-    aguardando_exame: 0,
-    concluido: 0,
-  };
+  const colsAtivas = kanbanColunas.length > 0 ? kanbanColunas : [
+    { slug: 'triagem', titulo: 'Triagem / Novas', cor: 'amber', is_conclusao: false }
+  ];
 
-  Object.values(colunas).forEach(col => { if (col) col.innerHTML = ''; });
+  // Reconstrói as colunas dinamicamente conforme configuração do Admin
+  board.innerHTML = colsAtivas.map(col => {
+    const estilo = obterEstiloCorKanban(col.cor);
+    const slugEsc = escapeHTML(col.slug);
+    return `
+      <div class="w-80 flex flex-col bg-[#ececf0] border border-[#e0e0e6] rounded-2xl overflow-hidden shrink-0 shadow-xs">
+        <div class="p-3 border-b border-black/5 flex items-center justify-between bg-white/60">
+          <span class="text-xs font-semibold ${estilo.text} uppercase tracking-wider flex items-center gap-1.5 truncate">
+            <span class="w-2 h-2 rounded-full ${estilo.dot} shrink-0"></span>
+            <span class="truncate">${escapeHTML(col.titulo)}</span>
+          </span>
+          <span id="badge-count-${slugEsc}" class="text-xs px-2 py-0.5 rounded-full bg-white text-slate-700 font-semibold shadow-xs shrink-0">0</span>
+        </div>
+        <div id="coluna-${slugEsc}" ondragover="permitirDrop(event)" ondragleave="sairDrop(event)" ondrop="executarDropCard(event, '${slugEsc}')" class="flex-1 p-3 space-y-2.5 overflow-y-auto transition-colors rounded-xl">
+        </div>
+      </div>
+    `;
+  }).join('');
+
+  const colunasEl = {};
+  const contadores = {};
+  colsAtivas.forEach(c => {
+    colunasEl[c.slug] = document.getElementById(`coluna-${c.slug}`);
+    contadores[c.slug] = 0;
+  });
+
+  const fallbackSlug = colsAtivas[0].slug;
+  const firstSlug = colsAtivas[0].slug;
+  const lastSlug = colsAtivas[colsAtivas.length - 1].slug;
 
   demandas.forEach(d => {
-    const colName = d.status_coluna || 'triagem';
-    if (colunas[colName]) {
+    const colName = colunasEl[d.status_coluna] ? d.status_coluna : fallbackSlug;
+    if (colunasEl[colName]) {
       contadores[colName]++;
 
       let badgePrio = 'bg-[#f2f2f7] text-[#86868b] border border-[#e5e5ea]';
@@ -1608,13 +1683,15 @@ function renderizarKanban(demandas) {
         }
       };
       card.className = 'p-3.5 bg-white border border-[#e5e5ea] rounded-xl shadow-xs hover:shadow-md hover:border-[#0071e3]/40 transition-all space-y-2 cursor-pointer group active:cursor-grabbing';
-      
-      const comentariosCount = d.total_comentarios ? parseInt(d.total_comentarios, 10) : 0;
+
       const badgeDepHtml = d.bloqueado_por_dependencia
         ? `<div class="px-2 py-1 rounded-lg bg-amber-50 border border-amber-200 text-amber-800 text-[10px] font-semibold flex items-center gap-1" title="Trava PGR → PCMSO ativa"><span>🔒</span><span class="truncate">Aguardando: ${escapeHTML(d.depende_de_titulo || 'PGR')}</span></div>`
         : (d.depende_de_id
           ? `<div class="px-2 py-1 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-700 text-[10px] font-semibold flex items-center gap-1"><span>✅</span><span class="truncate">Pré-requisito concluído</span></div>`
           : '');
+
+      const prevSlug = colunaAnterior(colName);
+      const nextSlug = colunaProxima(colName);
 
       card.innerHTML = `
         <div class="flex items-start justify-between gap-2">
@@ -1632,33 +1709,37 @@ function renderizarKanban(demandas) {
             <span title="Clique para ver detalhes e comentários" class="flex items-center gap-0.5 text-[#86868b] hover:text-[#0071e3]">
               <i data-feather="message-square" class="w-3 h-3"></i>
             </span>
-            ${colName !== 'triagem' ? `<button onclick="event.stopPropagation(); moverCardKanban('${d.id}', '${colunaAnterior(colName)}')" class="p-1 text-slate-400 hover:text-[#0071e3] transition" title="Mover para esquerda">◀</button>` : ''}
-            ${colName !== 'concluido' ? `<button onclick="event.stopPropagation(); moverCardKanban('${d.id}', '${colunaProxima(colName)}')" class="p-1 text-slate-400 hover:text-[#0071e3] transition" title="Mover para direita">▶</button>` : ''}
+            ${colName !== firstSlug ? `<button onclick="event.stopPropagation(); moverCardKanban('${d.id}', '${prevSlug}')" class="p-1 text-slate-400 hover:text-[#0071e3] transition" title="Mover para esquerda">◀</button>` : ''}
+            ${colName !== lastSlug ? `<button onclick="event.stopPropagation(); moverCardKanban('${d.id}', '${nextSlug}')" class="p-1 text-slate-400 hover:text-[#0071e3] transition" title="Mover para direita">▶</button>` : ''}
           </div>
         </div>
       `;
-      colunas[colName].appendChild(card);
+      colunasEl[colName].appendChild(card);
     }
   });
 
-  document.getElementById('badge-count-triagem').textContent = contadores.triagem;
-  document.getElementById('badge-count-agendamento').textContent = contadores.em_agendamento;
-  document.getElementById('badge-count-exame').textContent = contadores.aguardando_exame;
-  document.getElementById('badge-count-concluido').textContent = contadores.concluido;
+  colsAtivas.forEach(c => {
+    const badge = document.getElementById(`badge-count-${c.slug}`);
+    if (badge) badge.textContent = contadores[c.slug] || 0;
+  });
+
+  if (window.feather) feather.replace();
 }
 
 function colunaProxima(atual) {
-  if (atual === 'triagem') return 'em_agendamento';
-  if (atual === 'em_agendamento') return 'aguardando_exame';
-  if (atual === 'aguardando_exame') return 'concluido';
-  return 'concluido';
+  const idx = kanbanColunas.findIndex(c => c.slug === atual);
+  if (idx >= 0 && idx < kanbanColunas.length - 1) {
+    return kanbanColunas[idx + 1].slug;
+  }
+  return kanbanColunas[kanbanColunas.length - 1]?.slug || atual;
 }
 
 function colunaAnterior(atual) {
-  if (atual === 'concluido') return 'aguardando_exame';
-  if (atual === 'aguardando_exame') return 'em_agendamento';
-  if (atual === 'em_agendamento') return 'triagem';
-  return 'triagem';
+  const idx = kanbanColunas.findIndex(c => c.slug === atual);
+  if (idx > 0) {
+    return kanbanColunas[idx - 1].slug;
+  }
+  return kanbanColunas[0]?.slug || atual;
 }
 
 async function moverCardKanban(id, novaColuna) {
@@ -2116,8 +2197,8 @@ function iniciarDragCard(e, cardId) {
 
 function finalizarDragCard(e) {
   e.currentTarget.classList.remove('opacity-50');
-  ['triagem', 'em_agendamento', 'aguardando_exame', 'concluido'].forEach(col => {
-    const el = document.getElementById(`coluna-${col}`);
+  kanbanColunas.forEach(c => {
+    const el = document.getElementById(`coluna-${c.slug}`);
     if (el) el.classList.remove('bg-blue-50/40', 'ring-2', 'ring-blue-500/30');
   });
 }
@@ -2187,17 +2268,12 @@ async function abrirDetalhesDemanda(id) {
     document.getElementById('detalhe-titulo-display').textContent = demanda.titulo;
     document.getElementById('detalhe-data-criacao').innerHTML = `<i data-feather="clock" class="w-3 h-3 text-[#86868b]"></i> Criado em ${formatarDataHora(demanda.created_at)}`;
     
+    popularSelectColunasKanban();
     const badgeCol = document.getElementById('detalhe-coluna-badge');
+    const colObj = kanbanColunas.find(c => c.slug === demanda.status_coluna);
+    const estiloCol = obterEstiloCorKanban(colObj?.cor || 'amber');
     badgeCol.textContent = nomeAmigavelColuna(demanda.status_coluna);
-    if (demanda.status_coluna === 'triagem') {
-      badgeCol.className = 'px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-amber-50 text-amber-800 border border-amber-200/80 shadow-2xs';
-    } else if (demanda.status_coluna === 'em_agendamento') {
-      badgeCol.className = 'px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-blue-50 text-[#0071e3] border border-blue-200/80 shadow-2xs';
-    } else if (demanda.status_coluna === 'aguardando_exame') {
-      badgeCol.className = 'px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-indigo-50 text-indigo-700 border border-indigo-200/80 shadow-2xs';
-    } else if (demanda.status_coluna === 'concluido') {
-      badgeCol.className = 'px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-50 text-emerald-800 border border-emerald-200/80 shadow-2xs';
-    }
+    badgeCol.className = `px-2.5 py-0.5 rounded-full text-[11px] font-semibold border shadow-2xs ${estiloCol.badge}`;
 
     const badgePrio = document.getElementById('detalhe-prioridade-badge');
     badgePrio.textContent = demanda.prioridade.toUpperCase();
@@ -2283,6 +2359,8 @@ async function abrirDetalhesDemanda(id) {
 }
 
 function nomeAmigavelColuna(col) {
+  const encontrada = kanbanColunas.find(c => c.slug === col);
+  if (encontrada) return encontrada.titulo;
   if (col === 'triagem') return 'Triagem / Novas';
   if (col === 'em_agendamento') return 'Em Agendamento';
   if (col === 'aguardando_exame') return 'Aguardando Exame';
@@ -2437,17 +2515,20 @@ function trocarAbaAdmin(aba) {
   const btnUsers = document.getElementById('admin-tab-btn-users');
   const btnOut = document.getElementById('admin-tab-btn-outlook');
   const btnAgenda = document.getElementById('admin-tab-btn-agenda');
+  const btnKanban = document.getElementById('admin-tab-btn-kanban');
   const btnWl = document.getElementById('admin-tab-btn-whitelabel');
   const mBtnDash = document.getElementById('admin-tab-mobile-dash');
   const mBtnUsers = document.getElementById('admin-tab-mobile-users');
   const mBtnOut = document.getElementById('admin-tab-mobile-outlook');
   const mBtnAgenda = document.getElementById('admin-tab-mobile-agenda');
+  const mBtnKanban = document.getElementById('admin-tab-mobile-kanban');
   const mBtnWl = document.getElementById('admin-tab-mobile-whitelabel');
 
   const subDash = document.getElementById('admin-subview-dashboard');
   const subUsers = document.getElementById('admin-subview-usuarios');
   const subOut = document.getElementById('admin-subview-outlook');
   const subAgenda = document.getElementById('admin-subview-agenda');
+  const subKanban = document.getElementById('admin-subview-kanban');
   const subWl = document.getElementById('admin-subview-whitelabel');
   const periodoContainer = document.getElementById('admin-periodo-container');
   const usuariosActions = document.getElementById('admin-usuarios-actions');
@@ -2457,12 +2538,13 @@ function trocarAbaAdmin(aba) {
   const mobOff = 'flex-1 py-1 px-2 rounded-lg text-[#86868b] text-[11px] font-medium text-center flex items-center justify-center gap-1.5 transition-all whitespace-nowrap';
   const mobOn = 'flex-1 py-1 px-2 rounded-lg bg-white text-[#1d1d1f] font-semibold text-[11px] shadow-xs text-center flex items-center justify-center gap-1.5 transition-all whitespace-nowrap';
 
-  [btnDash, btnUsers, btnOut, btnAgenda, btnWl].forEach(b => { if (b) b.className = deskOff; });
-  [mBtnDash, mBtnUsers, mBtnOut, mBtnAgenda, mBtnWl].forEach(b => { if (b) b.className = mobOff; });
+  [btnDash, btnUsers, btnOut, btnAgenda, btnKanban, btnWl].forEach(b => { if (b) b.className = deskOff; });
+  [mBtnDash, mBtnUsers, mBtnOut, mBtnAgenda, mBtnKanban, mBtnWl].forEach(b => { if (b) b.className = mobOff; });
   subDash?.classList.add('hidden');
   subUsers?.classList.add('hidden');
   subOut?.classList.add('hidden');
   subAgenda?.classList.add('hidden');
+  subKanban?.classList.add('hidden');
   subWl?.classList.add('hidden');
   periodoContainer?.classList.add('hidden');
   usuariosActions?.classList.add('hidden');
@@ -2485,6 +2567,11 @@ function trocarAbaAdmin(aba) {
     carregarRequerimentosAgendaAdmin();
     carregarGradeAgendaAdmin();
     carregarRecepcaoHojeAdmin();
+  } else if (aba === 'kanban') {
+    if (btnKanban) btnKanban.className = deskOn;
+    if (mBtnKanban) mBtnKanban.className = mobOn;
+    subKanban?.classList.remove('hidden');
+    carregarColunasKanbanAdmin();
   } else if (aba === 'whitelabel') {
     if (btnWl) btnWl.className = deskOn;
     if (mBtnWl) mBtnWl.className = mobOn;
@@ -2499,6 +2586,209 @@ function trocarAbaAdmin(aba) {
   }
 
   if (window.feather) feather.replace();
+}
+
+// ------------------------------------------------------------------------------
+// GESTÃO DE COLUNAS & STATUS DO KANBAN (ADMIN)
+// ------------------------------------------------------------------------------
+let adminKanbanColunasCache = [];
+
+async function carregarColunasKanbanAdmin() {
+  const listaEl = document.getElementById('admin-kanban-colunas-lista');
+  const countEl = document.getElementById('admin-kanban-colunas-count');
+  if (!listaEl) return;
+
+  listaEl.innerHTML = '<div class="p-6 text-center text-xs text-[#86868b]">Carregando colunas...</div>';
+
+  try {
+    const res = await fetch(`${API_BASE}/api/kanban/colunas?incluir_inativas=true`, {
+      headers: { 'Authorization': `Bearer ${token}` }
+    });
+    if (!res.ok) throw new Error('Falha ao carregar colunas do Kanban');
+    const cols = await res.json();
+    adminKanbanColunasCache = cols;
+    kanbanColunas = cols.filter(c => c.ativo);
+    popularSelectColunasKanban();
+
+    if (countEl) countEl.textContent = `${cols.length} ${cols.length === 1 ? 'coluna' : 'colunas'}`;
+
+    if (cols.length === 0) {
+      listaEl.innerHTML = '<div class="p-6 text-center text-xs text-[#86868b]">Nenhuma coluna configurada.</div>';
+      return;
+    }
+
+    const opcoesCores = [
+      ['amber', 'Âmbar'],
+      ['orange', 'Laranja'],
+      ['blue', 'Azul'],
+      ['sky', 'Azul Claro'],
+      ['violet', 'Violeta'],
+      ['rose', 'Vermelho'],
+      ['emerald', 'Esmeralda'],
+      ['slate', 'Cinza']
+    ];
+
+    listaEl.innerHTML = cols.map((col, idx) => {
+      const estilo = obterEstiloCorKanban(col.cor);
+      return `
+        <div class="p-4 flex flex-col sm:flex-row sm:items-center gap-3 hover:bg-[#fbfbfd] transition">
+          <div class="flex items-center gap-2 shrink-0">
+            <div class="flex flex-col gap-0.5">
+              <button onclick="moverOrdemColunaKanbanAdmin(${col.id}, -1)" ${idx === 0 ? 'disabled class="p-0.5 text-slate-300 cursor-not-allowed"' : 'class="p-0.5 text-[#86868b] hover:text-[#1d1d1f] transition"'} title="Mover para cima">▲</button>
+              <button onclick="moverOrdemColunaKanbanAdmin(${col.id}, 1)" ${idx === cols.length - 1 ? 'disabled class="p-0.5 text-slate-300 cursor-not-allowed"' : 'class="p-0.5 text-[#86868b] hover:text-[#1d1d1f] transition"'} title="Mover para baixo">▼</button>
+            </div>
+            <span class="w-3 h-3 rounded-full ${estilo.dot} shrink-0"></span>
+          </div>
+
+          <div class="flex-1 grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-center">
+            <div class="sm:col-span-5">
+              <input id="admin-kcol-titulo-${col.id}" type="text" value="${escapeHTML(col.titulo)}"
+                class="w-full px-3 py-1.5 rounded-xl bg-[#f5f5f7] border border-[#e5e5ea] text-xs font-semibold text-[#1d1d1f] focus:bg-white focus:border-amber-500 outline-none">
+              <div class="text-[10px] text-[#86868b] mt-0.5 font-mono">slug: ${escapeHTML(col.slug)}</div>
+            </div>
+
+            <div class="sm:col-span-3">
+              <select id="admin-kcol-cor-${col.id}" class="w-full px-2.5 py-1.5 rounded-xl bg-[#f5f5f7] border border-[#e5e5ea] text-xs text-[#1d1d1f] focus:bg-white focus:border-amber-500 outline-none">
+                ${opcoesCores.map(([val, label]) => `<option value="${val}" ${col.cor === val ? 'selected' : ''}>${label}</option>`).join('')}
+              </select>
+            </div>
+
+            <div class="sm:col-span-2 flex items-center gap-1.5">
+              <input id="admin-kcol-conclusao-${col.id}" type="checkbox" ${col.is_conclusao ? 'checked' : ''} class="w-3.5 h-3.5 accent-amber-600 cursor-pointer">
+              <label for="admin-kcol-conclusao-${col.id}" class="text-[11px] font-medium text-[#1d1d1f] cursor-pointer">Conclusão</label>
+            </div>
+
+            <div class="sm:col-span-2 flex items-center justify-end gap-1.5">
+              <button onclick="salvarColunaKanbanAdmin(${col.id})" class="px-2.5 py-1.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-[11px] font-semibold transition" title="Salvar alterações">
+                Salvar
+              </button>
+              <button onclick="excluirColunaKanbanAdmin(${col.id}, '${escapeHTML(col.titulo)}')" class="p-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-600 transition" title="Excluir coluna">
+                <i data-feather="trash-2" class="w-3.5 h-3.5"></i>
+              </button>
+            </div>
+          </div>
+        </div>
+      `;
+    }).join('');
+
+    if (window.feather) feather.replace();
+  } catch (err) {
+    console.error('Erro ao carregar colunas admin:', err);
+    listaEl.innerHTML = `<div class="p-6 text-center text-xs text-rose-600">${escapeHTML(err.message)}</div>`;
+  }
+}
+
+async function criarColunaKanbanAdmin() {
+  const tituloEl = document.getElementById('admin-kanban-novo-titulo');
+  const corEl = document.getElementById('admin-kanban-nova-cor');
+  const concEl = document.getElementById('admin-kanban-nova-conclusao');
+  const titulo = (tituloEl?.value || '').trim();
+  if (!titulo) {
+    alert('Informe o nome da nova coluna/status.');
+    tituloEl?.focus();
+    return;
+  }
+
+  try {
+    const res = await fetch(`${API_BASE}/api/kanban/colunas`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': `Bearer ${token}`
+      },
+      body: JSON.stringify({
+        titulo,
+        cor: corEl?.value || 'amber',
+        is_conclusao: Boolean(concEl?.checked)
+      })
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || 'Erro ao criar coluna');
+
+    if (tituloEl) tituloEl.value = '';
+    if (concEl) concEl.checked = false;
+    await carregarColunasKanbanAdmin();
+  } catch (err) {
+    alert(err.message);
+  }
+}
+
+async function salvarColunaKanbanAdmin(id) {
+  const titulo = (document.getElementById(`admin-kcol-titulo-${id}`)?.value || '').trim();
+  const cor = document.getElementById(`admin-kcol-cor-${id}`)?.value || 'amber';
+  const is_conclusao = Boolean(document.getElementById(`admin-kcol-conclusao-${id}`)?.checked);
+
+  if (!titulo) {
+    alert('O nome da coluna não pode ficar vazio.');
+    return;
+  }
+
+  try {
+    const res = await fetch(`${API_BASE}/api/kanban/colunas/${id}`, {
+      method: 'PUT',
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': `Bearer ${token}`
+      },
+      body: JSON.stringify({ titulo, cor, is_conclusao })
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || 'Erro ao salvar coluna');
+
+    await carregarColunasKanbanAdmin();
+  } catch (err) {
+    alert(err.message);
+  }
+}
+
+async function moverOrdemColunaKanbanAdmin(id, direcao) {
+  const idx = adminKanbanColunasCache.findIndex(c => c.id === id);
+  const novoIdx = idx + direcao;
+  if (idx < 0 || novoIdx < 0 || novoIdx >= adminKanbanColunasCache.length) return;
+
+  const lista = [...adminKanbanColunasCache];
+  const [item] = lista.splice(idx, 1);
+  lista.splice(novoIdx, 0, item);
+
+  const ordens = lista.map((c, i) => ({ id: c.id, ordem: i + 1 }));
+
+  try {
+    const res = await fetch(`${API_BASE}/api/kanban/colunas/reordenar`, {
+      method: 'PUT',
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': `Bearer ${token}`
+      },
+      body: JSON.stringify({ ordens })
+    });
+    if (!res.ok) throw new Error('Erro ao reordenar colunas');
+    await carregarColunasKanbanAdmin();
+  } catch (err) {
+    alert(err.message);
+  }
+}
+
+async function excluirColunaKanbanAdmin(id, titulo) {
+  if (!confirm(`Excluir a coluna "${titulo}"?\n\nSe houver demandas nesta coluna, elas serão movidas automaticamente para a primeira coluna ativa.`)) {
+    return;
+  }
+
+  try {
+    const res = await fetch(`${API_BASE}/api/kanban/colunas/${id}`, {
+      method: 'DELETE',
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': `Bearer ${token}`
+      },
+      body: JSON.stringify({})
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || 'Erro ao excluir coluna');
+
+    await carregarColunasKanbanAdmin();
+  } catch (err) {
+    alert(err.message);
+  }
 }
 
 function mudarPeriodoDashboard(periodo) {
