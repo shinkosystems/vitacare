@@ -1,0 +1,352 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>LLM Council Report — Tela Inicial &amp; Calendário Unificado VitaCare</title>
+  <style>
+    :root {
+      --bg: #f5f5f7;
+      --card: #ffffff;
+      --border: #e5e5ea;
+      --text: #1d1d1f;
+      --muted: #6e6e73;
+      --accent: #0071e3;
+      --amber: #d97706;
+      --amber-bg: #fffbeb;
+      --amber-border: #fde68a;
+      --rose: #dc2626;
+      --rose-bg: #fef2f2;
+      --blue-bg: #eff6ff;
+      --blue-border: #bfdbfe;
+      --slate-bg: #f8fafc;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 32px 20px 64px;
+      background: var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", system-ui, sans-serif;
+      line-height: 1.6;
+      -webkit-font-smoothing: antialiased;
+    }
+    .container { max-width: 960px; margin: 0 auto; }
+    .header {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 20px;
+      padding: 28px 32px;
+      margin-bottom: 20px;
+      box-shadow: 0 2px 10px rgba(0,0,0,0.03);
+    }
+    .eyebrow {
+      display: inline-block;
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--amber);
+      background: var(--amber-bg);
+      border: 1px solid var(--amber-border);
+      padding: 4px 10px;
+      border-radius: 999px;
+      margin-bottom: 12px;
+    }
+    h1 { margin: 0 0 10px; font-size: 24px; letter-spacing: -0.02em; }
+    .question-box {
+      background: var(--slate-bg);
+      border-left: 3px solid var(--accent);
+      padding: 14px 18px;
+      border-radius: 0 12px 12px 0;
+      font-size: 14px;
+      color: #334155;
+      margin-top: 12px;
+    }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 20px;
+      padding: 26px 30px;
+      margin-bottom: 20px;
+      box-shadow: 0 2px 10px rgba(0,0,0,0.03);
+    }
+    .verdict-card {
+      border: 1px solid var(--amber-border);
+      background: linear-gradient(180deg, #ffffff 0%, #fffdf7 100%);
+    }
+    h2 {
+      margin: 0 0 14px;
+      font-size: 17px;
+      letter-spacing: -0.01em;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    h3 { margin: 18px 0 8px; font-size: 14px; color: var(--text); }
+    p { margin: 0 0 10px; font-size: 14px; }
+    ul { margin: 0 0 12px; padding-left: 20px; font-size: 14px; }
+    li { margin-bottom: 6px; }
+    .first-step {
+      background: var(--blue-bg);
+      border: 1px solid var(--blue-border);
+      border-radius: 14px;
+      padding: 16px 20px;
+      margin-top: 16px;
+    }
+    .first-step strong { color: var(--accent); }
+    table.matrix {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 13px;
+      margin-top: 8px;
+    }
+    table.matrix th, table.matrix td {
+      padding: 10px 12px;
+      border-bottom: 1px solid var(--border);
+      text-align: left;
+      vertical-align: top;
+    }
+    table.matrix th {
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--muted);
+      background: #fbfbfd;
+    }
+    .pill {
+      display: inline-block;
+      padding: 2px 8px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 600;
+      white-space: nowrap;
+    }
+    .pill-agree { background: #eff6ff; color: #1d4ed8; border: 1px solid #bfdbfe; }
+    .pill-warn { background: #fffbeb; color: #b45309; border: 1px solid #fde68a; }
+    .pill-clash { background: #fef2f2; color: #b91c1c; border: 1px solid #fecaca; }
+    details {
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 12px 16px;
+      margin-bottom: 10px;
+      background: #fbfbfd;
+    }
+    details[open] { background: #ffffff; }
+    summary {
+      cursor: pointer;
+      font-weight: 600;
+      font-size: 14px;
+      list-style: none;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    summary::-webkit-details-marker { display: none; }
+    .advisor-body {
+      margin-top: 12px;
+      padding-top: 12px;
+      border-top: 1px solid var(--border);
+      font-size: 13.5px;
+      color: #334155;
+      white-space: pre-wrap;
+    }
+    .vote-bar {
+      display: flex;
+      gap: 10px;
+      flex-wrap: wrap;
+      margin-top: 10px;
+    }
+    .vote-chip {
+      background: #f8fafc;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 8px 12px;
+      font-size: 12px;
+    }
+    footer {
+      text-align: center;
+      color: var(--muted);
+      font-size: 12px;
+      margin-top: 28px;
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <div class="header">
+      <span class="eyebrow">Shinkō Systems • LLM Council Verdict</span>
+      <h1>Tela Inicial com Calendário Unificado de Tarefas — VitaCare Ocupacional</h1>
+      <div class="question-box">
+        <strong>Pergunta ao Conselho:</strong> Como estruturar uma tela inicial com calendário unificado de tarefas (referência SAV 2.0) na VitaCare para que o colaborador faça sua auto-gestão, o gestor enxergue toda a equipe, exista compartilhamento de responsáveis e criação rápida de tarefas — sem criar um "segundo Kanban" nem sufocar o time com 200 vencimentos automáticos?
+      </div>
+    </div>
+
+    <div class="card verdict-card">
+      <h2>⚖️ Veredito do Chairman</h2>
+
+      <h3>1. Onde o Conselho Concorda (Alta Confiança — 5/5)</h3>
+      <ul>
+        <li><strong>Proibido criar um "segundo Kanban":</strong> <code>demandas_kanban</code> continua sendo a única fonte de trabalho executável. Tarefas avulsas criadas via botão <code>+ Nova Tarefa</code> gravam direto em <code>demandas_kanban</code> (com prazo e dono).</li>
+        <li><strong>1 único dono obrigatório + participantes de apoio:</strong> Nunca usar "múltiplos responsáveis" em pé de igualdade. Em SST, prazo perdido gera risco jurídico. Toda tarefa tem <strong>1 único <code>responsavel_id</code></strong> (quem responde pelo prazo) + lista de <strong>participantes/co-responsáveis</strong> (visibilidade na agenda e apoio, sem diluir cobrança).</li>
+        <li><strong>Separar "Fatos" de "Ações":</strong> Os ~200 vencimentos de PGR/PCMSO e 599 ASOs são fatos/gatilhos, não tarefas cruas no calendário. Jogá-los crus na grade destrói a usabilidade.</li>
+        <li><strong>Mesma tela para Operador e Gestor (mudando o escopo):</strong> Operador abre focado no que é dele; Gestor/Admin usa a mesma tela com seletor de escopo (<code>Minhas</code> vs. <code>Equipe toda</code> + chips por operador destacando atrasos).</li>
+        <li><strong>WhatsApp sempre a 1 clique:</strong> A VitaCare é híbrida (3 filas reativas + agenda técnica). O contador vivo de filas do WhatsApp precisa ficar fixo no topo da Home para não criar atrito para Comercial e Agendamento.</li>
+      </ul>
+
+      <h3>2. Onde o Conselho Diverge</h3>
+      <ul>
+        <li><strong>Grade de Calendário vs. Hub "Meu Dia":</strong> O <em>First Principles</em> (vencedor unânime 5/5 no peer review), <em>Contrarian</em> e <em>Outsider</em> alertam que a VitaCare não é o SAV 2.0 (campo rígido) e que abrir numa grade mensal cheia gera rejeição. A Home deve ser um <strong>Hub "Meu Dia"</strong> (coluna de prioridades/atrasos + agenda do dia/semana + botão alternar para visão Mensal). Já o <em>Expansionist</em> quer camadas ligáveis completas e mapa de carga drag-and-drop.</li>
+        <li><strong>Vencimentos automáticos (Checkbox manual vs. Gatilho 30/60d):</strong> O <em>Executor</em> propôs esconder vencimentos num checkbox desligado; o <em>First Principles</em> e o revisor de Compliance alertaram que depender de clique manual para prazos legais de SST é perigoso — vencimentos devem disparar <strong>demandas automáticas com dono aos 30/60 dias</strong> (com regra idempotente para não duplicar).</li>
+      </ul>
+
+      <h3>3. Pontos Cegos Descobertos no Peer Review Anônimo</h3>
+      <ul>
+        <li><strong>Cobertura de ausências / férias (ponto único de falha):</strong> 1 dono único trava prazos quando alguém falta. É obrigatório prever <em>reatribuição em lote</em> e <em>delegação temporária</em> para o gestor.</li>
+        <li><strong>Tabela relacional N:N em vez de array <code>UUID[]</code>:</strong> Usar <code>demanda_participantes (demanda_id, operador_id, papel)</code> garante Foreign Keys nativas, índices rápidos e consultas limpas por participante.</li>
+        <li><strong>Hierarquia regulatória &amp; LGPD:</strong> Prazos legais (PGR/PCMSO/ASO/eSocial) devem ter selo de criticidade regulatória distinto de tarefas comerciais, e dados clínicos de ASOs não devem vazar para perfis puramente comerciais.</li>
+        <li><strong>Baixa em 1 clique &amp; trilha de auditoria:</strong> Ações inline na Home (concluir, reagendar, abrir chat WhatsApp) evitam que a tela vire "cemitério de tarefas zumbis", gravando log de quem alterou prazo ou concluiu.</li>
+      </ul>
+
+      <h3>4. Recomendação Final</h3>
+      <p>Construa a nova Tela Inicial <strong>"Início / Meu Dia"</strong> como um <strong>Hub Híbrido (Lista Priorizada + Calendário Unificado)</strong> sobre uma única camada de leitura (<code>VIEW</code> / endpoint unificado) combinando <code>demandas_kanban</code> (trabalho com prazo), <code>eventos_calendario</code> e <code>inspecoes_campo</code> (compromissos com data rígida):</p>
+      <ul>
+        <li><strong>Auto-gestão do Operador:</strong> Abre filtrada em <em>Minhas Tarefas</em> (onde sou dono ou participante), dividida em <strong>Atrasadas</strong>, <strong>Hoje</strong> e <strong>Próximos 7 dias</strong>, ao lado do <strong>Calendário (Semana/Mês)</strong> e de um <strong>atalho vivo das 3 filas do WhatsApp</strong> no topo.</li>
+        <li><strong>Visão Total do Gestor (Admin):</strong> Mesma tela com toggle <code>Minhas | Equipe</code> + <strong>barra de chips por operador</strong> (ex.: <code>Todos</code> | <code>Ana (4)</code> | <code>Carlos (11 • 2 atrasadas)</code>) + filtro de exceção (<code>Atrasadas</code>, <code>Sem dono</code>) + ação de <strong>reatribuir em lote</strong>.</li>
+        <li><strong>Compartilhamento de Responsáveis:</strong> Campo obrigatório <code>responsavel_id</code> (1 dono) + tabela N:N <code>demanda_participantes</code> (co-responsáveis/apoio que veem o card na própria agenda e recebem contexto, sem diluir quem responde pelo prazo).</li>
+        <li><strong>Criação Rápida:</strong> Botão fixo <code>+ Nova Tarefa</code> no topo (e atalho dentro do chat WhatsApp) gravando direto em <code>demandas_kanban</code> com Título, Prazo, Dono, Participantes e Empresa vinculada.</li>
+        <li><strong>Vencimentos (PGR/PCMSO/ASOs):</strong> Não poluem a grade crus; entram num card compacto lateral <em>"Renovações 30D"</em> com botão <code>Assumir / Gerar Demanda</code> (e gatilho idempotente automático para prazos críticos).</li>
+      </ul>
+
+      <div class="first-step">
+        <strong>🎯 A Primeira Coisa a Fazer Agora:</strong><br>
+        Criar a migration no PostgreSQL (<code>responsavel_id</code> + <code>data_prazo</code> em <code>demandas_kanban</code> + tabela <code>demanda_participantes</code>) e o endpoint <code>GET /api/home/calendario</code> unificando <code>demandas_kanban</code> + <code>eventos_calendario</code> + <code>inspecoes_campo</code> com filtro por <code>escopo=minhas|equipe</code> e <code>operador_id</code>.
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>📊 Mapa de Alinhamento do Conselho</h2>
+      <table class="matrix">
+        <thead>
+          <tr>
+            <th>Conselheiro</th>
+            <th>Votos no Peer Review</th>
+            <th>Tela Inicial</th>
+            <th>Vencimentos (200)</th>
+            <th>Responsáveis</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><strong>First Principles</strong> (Resp. E)</td>
+            <td><span class="pill pill-agree">5/5 Mais Forte</span></td>
+            <td>Hub "Meu Dia" + compromissos rígidos</td>
+            <td>Gatilhos automáticos 30/60d → Demanda</td>
+            <td>1 Dono + Participantes</td>
+          </tr>
+          <tr>
+            <td><strong>The Executor</strong> (Resp. A)</td>
+            <td><span class="pill pill-agree">Mérito Técnico</span></td>
+            <td>VIEW unificada + chips por operador</td>
+            <td>Fora por padrão (checkbox 30d)</td>
+            <td>1 Dono NOT NULL + Co-responsáveis</td>
+          </tr>
+          <tr>
+            <td><strong>The Contrarian</strong> (Resp. B)</td>
+            <td><span class="pill pill-warn">Alerta de Adoção</span></td>
+            <td>Risco de tela fantasma vs. WhatsApp</td>
+            <td>Só gatilho de alerta, nunca na grade</td>
+            <td>1 Dono único (risco jurídico SST)</td>
+          </tr>
+          <tr>
+            <td><strong>The Outsider</strong> (Resp. D)</td>
+            <td><span class="pill pill-warn">Alerta de UX</span></td>
+            <td>Evitar "tela de vigilância" do gestor</td>
+            <td>Separar Fatos de Ações</td>
+            <td>1 Dono único + Apoio</td>
+          </tr>
+          <tr>
+            <td><strong>The Expansionist</strong> (Resp. C)</td>
+            <td><span class="pill pill-clash">5/5 Maior Ponto Cego</span></td>
+            <td>Motor de receita + Mapa de Carga</td>
+            <td>Tudo em camadas ligáveis + 1 clique</td>
+            <td>1 Dono + Squads por cliente</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="card">
+      <h2>🧠 Análises Completas dos 5 Conselheiros</h2>
+      <details>
+        <summary>The First Principles Thinker (Resposta E — Eleita mais forte 5/5) <span>▾</span></summary>
+        <div class="advisor-body">Vocês estão tentando resolver um problema de priorização operacional construindo um calendário — e copiando o modelo errado. O SAV 2.0 é operação de campo (agenda rígida). A VitaCare é híbrida: mistura fila reativa (WhatsApp), fluxo contínuo (Kanban/laudos) e prazos legais (PGR/PCMSO/ASO). Jogar tudo numa grade de calendário vai gerar exatamente o caos que vocês temem.
+
+Reduzindo aos primeiros princípios, existem apenas duas perguntas reais:
+- Operador: "O que eu preciso executar hoje para nada estourar?"
+- Gestor: "O que está atrasado ou prestes a estourar, e quem está sobrecarregado?"
+
+1. Separe Tempo de Trabalho (sem tabela paralela). Não crie um cadastro de tarefas separado do demandas_kanban. Ele deve ser a única fonte de trabalho executável, incluindo tarefas avulsas com criação rápida. No Calendário, só entram compromissos com data rígida (inspecoes_campo e eventos_calendario). Os ~200 vencimentos de PGR/PCMSO/ASO nunca entram crus no calendário: funcionam como gatilhos que, a 30/60 dias, geram uma demanda acionável com dono.
+2. Home = "Meu Dia", não um Google Calendar. Para o operador, a tela inicial exibe sua fila priorizada (atrasadas + hoje), compromissos do dia e contador vivo da fila WhatsApp do setor. Para o admin, é a mesma tela com seletor de escopo (Minhas vs. Equipe por operador e filtro de gargalos/atrasos). Gestão é controle por exceção.
+3. Elimine "múltiplos responsáveis". Responsabilidade dividida é irresponsabilidade. Modele 1 responsavel_id obrigatório + array opcional de participantes_ids (apoio/visibilidade). Delegar é transferir o dono único. Se duas pessoas têm entregas distintas, são duas tarefas.</div>
+      </details>
+
+      <details>
+        <summary>The Executor (Resposta A) <span>▾</span></summary>
+        <div class="advisor-body">Esqueça arquitetura sofisticada. O caminho mais rápido para colocar isso no ar em uma sprint sem criar um "segundo Kanban" é montar uma camada de leitura unificada sobre o que já existe no banco:
+
+1. O que entra (e como fazer segunda-feira): Não crie uma tabela nova de tarefas. Crie uma VIEW (vw_calendario_unificado) fazendo UNION ALL apenas de duas fontes acionáveis: demandas_kanban (somente cards com data de prazo e status aberto) e eventos_calendario (inspeções agendadas, reuniões e tarefas avulsas). O que fica FORA por padrão: os 200 vencimentos automáticos de PGR/PCMSO/ASOs. Deixe um checkbox desligado por padrão ("Exibir vencimentos dos próximos 30 dias") com botão "Gerar Demanda" no clique.
+2. Operador vs. Gestor na mesma tela: A tela inicial (/) é uma só: Operador abre pré-filtrada onde ele é dono ou co-responsável. Admin abre na visão da equipe com uma barra horizontal de chips por operador (Todos | João (4) | Maria (11)), destacando em vermelho apenas quem tem tarefas vencidas.
+3. Responsáveis e criação rápida: Toda tarefa exige 1 único responsavel_id (NOT NULL) e um array opcional co_responsaveis UUID[]. Botão + Nova Tarefa fixo no topo (modal de 4 campos: título, prazo, dono, empresa opcional) gravando direto em demandas_kanban. Atalho fixo no cabeçalho ("WhatsApp • X filas aguardando").</div>
+      </details>
+
+      <details>
+        <summary>The Contrarian (Resposta B) <span>▾</span></summary>
+        <div class="advisor-body">A premissa central deste projeto tem uma falha estrutural: vocês estão tentando importar a lógica do SAV 2.0 (trabalho de campo agendado) para uma operação de atendimento reativo (3 filas de WhatsApp + backoffice).
+
+1. A nova tela inicial vai ser ignorada. Operadores de Agendamento e Comercial vivem de tempo de resposta no WhatsApp. Colocar um calendário na frente da fila cria atrito diário; em dez dias, a equipe vai abrir a aba do WhatsApp direto e o "hub" vira tela fantasma.
+2. Unificar tudo é fabricar ruído e um Kanban zumbi. Jogar vencimentos de PGR/PCMSO e 599 ASOs periódicos no mesmo calendário soterra o que é acionável. Calendário não deve ser banco de dados de tarefas — deve ser apenas uma projeção com data marcada do que já existe em demandas_kanban e inspecoes_campo.
+3. Múltiplos responsáveis destroem a prestação de contas. Em SST, prazo perdido gera risco jurídico. Só pode existir um único dono (responsavel_id); os demais são meros participantes/observadores sem poder de diluir a cobrança.
+4. Visão total do gestor no calendário é ilusão de controle. Gestor não precisa de calendário lotado; precisa de filtro por exceção (atrasos, sobrecarga por operador e itens sem dono).</div>
+      </details>
+
+      <details>
+        <summary>The Outsider (Resposta D) <span>▾</span></summary>
+        <div class="advisor-body">Olhando de fora, parece que vocês estão tentando resolver um problema de gestão mudando a tela inicial de quem opera o atendimento. Se a equipe vive em 3 filas de WhatsApp, tirar o WhatsApp da entrada para colocar um calendário vira só um clique extra que todos vão ignorar.
+
+O segundo ponto: vocês estão misturando fatos com ações. "O PGR da empresa X vence dia 15" é um fato, não uma tarefa. Só deve entrar no calendário o que exige ação humana com data marcada. Vencimentos devem ficar em alertas separados e só virar tarefa quando alguém puxar para fazer. E não criem "tarefas avulsas" fora do Kanban.
+
+Sobre múltiplos responsáveis: na prática, se duas pessoas são donas de algo, ninguém é. Mantenham 1 único responsável e usem "participantes" apenas como apoio ou visibilidade.
+
+Por fim, não desenhem a tela do operador para agradar o gestor. Se o calendário parecer ferramenta de vigilância, a equipe simplesmente para de atualizar.</div>
+      </details>
+
+      <details>
+        <summary>The Expansionist (Resposta C) <span>▾</span></summary>
+        <div class="advisor-body">Essa nova Tela Inicial é a chance de transformar a VitaCare de um sistema reativo de atendimento em um Motor Preditivo de Receita e Retenção.
+
+1. Camadas ligáveis: Coloque TUDO no mesmo motor temporal, separado por camadas ligáveis (Kanban, Inspeções, Tarefas Avulsas e Vencimentos). Os 200 vencimentos são receita recorrente garantida esperando conversão com 1 clique.
+2. Inteligência de Capacidade: O operador vê "Meu Dia"; o gestor ganha um Mapa de Carga por Setor, redistribui entregas arrastando no calendário e descobre quanto tempo real cada empresa consome para precificar contratos.
+3. Co-responsabilidade e Criação Rápida: 1 Dono principal + Co-responsáveis (squads por cliente) e criação rápida direto de dentro da mensagem no WhatsApp.
+4. Salto oculto: Abrir um Calendário de Conformidade para as 200 empresas clientes (modo visualização), criando lock-in e reduzindo churn.</div>
+      </details>
+    </div>
+
+    <div class="card">
+      <h2>🔍 Destaques do Peer Review Anônimo (5 Revisores)</h2>
+      <details>
+        <summary>Ver síntese das 5 revisões anônimas <span>▾</span></summary>
+        <div class="advisor-body">• Reviewer 1 (Geral): Elegeu E como mais forte (equilibra arquitetura, UX e rotina real). Flagrou C por escopo inflado. Ponto cego geral: sigilo/LGPD entre setores e cobertura de ausências/choque de horário.
+• Reviewer 2 (Produto & UX): Elegeu E pelo Job-to-be-Done ("Meu Dia"). Flagrou C por sobrecarga cognitiva. Ponto cego geral: diferença Desktop vs. Mobile (campo) e ações inline de 1 clique.
+• Reviewer 3 (Engenharia & Dados): Elegeu E (com mérito técnico para A). Flagrou C por dívida técnica. Ponto cego geral: tabela associativa N:N em vez de UUID[], idempotência na geração de demandas de vencimento e índices/timezone.
+• Reviewer 4 (Operação & Adoção): Elegeu E por reduzir atrito. Flagrou C por burocracia de preenchimento. Ponto cego geral: cobertura de férias/faltas (reatribuição em lote) e baixa em 1 clique para evitar "tarefas zumbis".
+• Reviewer 5 (Business & Compliance SST): Elegeu E por fechar o ciclo de compliance em 30/60d. Flagrou C por escopo e A por esconder prazos legais em checkbox manual. Ponto cego geral: hierarquia regulatória (eSocial/NRs), escalonamento automático por SLA e trilha de auditoria imutável.</div>
+      </details>
+    </div>
+
+    <footer>
+      Gerado em 25/11/2026 às 14:25 (BRT) • Shinkō Systems LLM Council (Metodologia Andrej Karpathy) • Projeto VitaCare Ocupacional
+    </footer>
+  </div>
+</body>
+</html>
