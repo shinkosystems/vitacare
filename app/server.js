@@ -4816,12 +4816,25 @@ async function garantirSchemaEmailCorporativo() {
   }
 }
 
-async function listarCaixasComOperadores(apenasOperadorId = null) {
+function setoresEquivalentesEmail(setor) {
+  const s = String(setor || '').toLowerCase().trim();
+  if (!s) return [];
+  if (s === 'agendamento' || s === 'atendimento') return ['agendamento', 'atendimento'];
+  return [s];
+}
+
+async function listarCaixasComOperadores(apenasOperadorId = null, setorFallback = null) {
   const params = [];
   let joinFilter = '';
   if (apenasOperadorId) {
     params.push(apenasOperadorId);
-    joinFilter = `WHERE c.ativo = true AND EXISTS (SELECT 1 FROM outlook_caixa_operadores x WHERE x.caixa_id = c.id AND x.operador_id = $1)`;
+    const setores = setoresEquivalentesEmail(setorFallback);
+    if (setores.length > 0) {
+      params.push(setores);
+      joinFilter = `WHERE c.ativo = true AND (EXISTS (SELECT 1 FROM outlook_caixa_operadores x WHERE x.caixa_id = c.id AND x.operador_id = $1) OR LOWER(c.setor) = ANY($2))`;
+    } else {
+      joinFilter = `WHERE c.ativo = true AND EXISTS (SELECT 1 FROM outlook_caixa_operadores x WHERE x.caixa_id = c.id AND x.operador_id = $1)`;
+    }
   }
   const { rows } = await pool.query(`
     SELECT
@@ -4865,10 +4878,16 @@ async function verificarAcessoCaixaWebmail(reqUser, caixaId) {
     'SELECT papel FROM outlook_caixa_operadores WHERE caixa_id = $1 AND operador_id = $2',
     [caixaId, reqUser.id]
   );
-  if (!linkRes.rows.length) {
-    return { allowed: false, status: 403, error: 'Você não está associado a esta caixa postal.' };
+  if (linkRes.rows.length) {
+    return { allowed: true, caixa, papel: linkRes.rows[0].papel };
   }
-  return { allowed: true, caixa, papel: linkRes.rows[0].papel };
+
+  const setoresUser = setoresEquivalentesEmail(reqUser.setor_padrao);
+  if (setoresUser.includes(String(caixa.setor || '').toLowerCase().trim())) {
+    return { allowed: true, caixa, papel: 'setor' };
+  }
+
+  return { allowed: false, status: 403, error: 'Você não está associado a esta caixa postal.' };
 }
 
 // Configuração & Caixas Monitoradas (Admin)
@@ -5185,7 +5204,7 @@ app.get('/api/outlook/dashboard', authMiddleware, async (req, res) => {
       FROM outlook_config WHERE id = 1
     `);
     const cfg = cfgRes.rows[0] || {};
-    const caixas = await listarCaixasComOperadores(isGestor ? null : req.user.id);
+    const caixas = await listarCaixasComOperadores(isGestor ? null : req.user.id, isGestor ? null : req.user.setor_padrao);
     const caixasComSenha = caixas.filter(c => c.has_password).length;
 
     const conds = [];
@@ -5286,7 +5305,7 @@ app.post('/api/outlook/executar-varredura', authMiddleware, adminMiddleware, asy
 app.get('/api/webmail/caixas', authMiddleware, async (req, res) => {
   try {
     const isGestor = req.user.role === 'admin' || req.user.role === 'supervisor';
-    const caixas = await listarCaixasComOperadores(isGestor ? null : req.user.id);
+    const caixas = await listarCaixasComOperadores(isGestor ? null : req.user.id, isGestor ? null : req.user.setor_padrao);
     res.json({
       caixas: caixas.filter(c => c.ativo),
       is_gestor: isGestor
