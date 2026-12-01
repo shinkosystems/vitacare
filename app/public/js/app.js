@@ -5396,7 +5396,7 @@ async function carregarRequerimentosAgendaAdmin(statusFiltro) {
 
     tbody.innerHTML = reqs.map(r => {
       const hora = r.hora_agendamento ? r.hora_agendamento.substring(0, 5) : '—';
-      const dataFormatada = r.data_agendamento ? r.data_agendamento.split('-').reverse().join('/') : '—';
+      const dataFormatada = r.data_agendamento ? String(r.data_agendamento).slice(0, 10).split('-').reverse().join('-') : '—';
       const badge = badgeStatusMap[r.status] || r.status;
       const criadoEm = r.created_at ? new Date(r.created_at).toLocaleDateString('pt-BR') : '';
 
@@ -5483,7 +5483,7 @@ async function abrirModalGuiaAso(id) {
     if (!res.ok) throw new Error('Erro ao obter guia');
     const g = await res.json();
 
-    const dataFormatada = g.data_agendamento ? g.data_agendamento.split('-').reverse().join('/') : '—';
+    const dataFormatada = g.data_agendamento ? String(g.data_agendamento).slice(0, 10).split('-').reverse().join('-') : '—';
     const hora = g.hora_agendamento ? g.hora_agendamento.substring(0, 5) : '—';
 
     container.innerHTML = `

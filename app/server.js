@@ -4308,8 +4308,8 @@ app.get('/api/agenda/agendamentos/:id/guia', authMiddleware, async (req, res) =>
   try {
     const result = await pool.query(
       `SELECT a.*, 
-              e.razao_social as empresa_nome, e.nome_fantasia as empresa_fantasia, e.cnpj as empresa_cnpj, e.endereco as empresa_endereco, e.telefone_whatsapp as empresa_whatsapp,
-              c.cpf as colab_cpf_cadastrado, c.setor as colab_setor, c.data_nascimento as colab_nascimento, c.rg as colab_rg
+              e.razao_social as empresa_nome, e.nome_fantasia as empresa_fantasia, e.cnpj as empresa_cnpj, e.telefone_whatsapp as empresa_whatsapp,
+              c.cpf as colab_cpf_cadastrado, c.setor as colab_setor, c.data_nascimento as colab_nascimento
        FROM agendamentos_aso a
        JOIN empresas_clientes e ON a.empresa_id = e.id
        LEFT JOIN colaboradores c ON a.colaborador_id = c.id
