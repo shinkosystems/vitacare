@@ -1782,6 +1782,7 @@ async function tratarSubmitDemanda(e) {
   const titulo = document.getElementById('demanda-titulo').value.trim();
   const setor = document.getElementById('demanda-setor').value;
   const prioridade = document.getElementById('demanda-prioridade').value;
+  const tipo_demanda = document.getElementById('demanda-tipo')?.value || 'geral';
   const descricao = document.getElementById('demanda-descricao').value.trim();
 
   try {
@@ -1795,6 +1796,7 @@ async function tratarSubmitDemanda(e) {
         titulo,
         setor,
         prioridade,
+        tipo_demanda,
         descricao,
         conversa_origem_id: conversaAtivaId || null,
       }),
@@ -5560,4 +5562,35 @@ function fecharModalGuiaAso() {
 
 function imprimirGuiaAsoModal() {
   window.print();
+}
+
+// ------------------------------------------------------------------------------
+// INATIVAR EMPRESA CLIENTE + MOVER PASTA NO SERVIDOR DELL (1-CLIENTES INATIVOS)
+// ------------------------------------------------------------------------------
+async function inativarEmpresaCliente() {
+  if (!clienteDetalhesAtivo?.empresa?.id) return;
+  const emp = clienteDetalhesAtivo.empresa;
+  const nome = emp.nome_fantasia || emp.razao_social || 'esta empresa';
+  const ok = confirm(`Deseja realmente INATIVAR "${nome}"?\n\nA empresa será marcada como inativa no sistema e sua pasta no Servidor Dell será movida automaticamente para "1-CLIENTES INATIVOS".`);
+  if (!ok) return;
+
+  try {
+    const res = await fetch(`${API_BASE}/api/clientes/${emp.id}/inativar`, {
+      method: 'PATCH',
+      headers: { 'Authorization': `Bearer ${token}` }
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      alert(data.error || 'Erro ao inativar empresa.');
+      return;
+    }
+    const msgPasta = data.pasta_movida
+      ? `\nPasta movida para: ${data.novo_caminho_dell}`
+      : (data.aviso ? `\nAviso: ${data.aviso}` : '');
+    alert(`Empresa inativada com sucesso!${msgPasta}`);
+    if (typeof fecharModalClienteDetalhes === 'function') fecharModalClienteDetalhes();
+    if (typeof carregarClientes === 'function') carregarClientes();
+  } catch (err) {
+    alert('Erro de conexão ao inativar empresa.');
+  }
 }

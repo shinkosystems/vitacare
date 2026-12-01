@@ -226,7 +226,7 @@
             <button id="nav-btn-vitinho" onclick="trocarAbaPrincipal('vitinho')"
               class="w-full px-3 py-2.5 rounded-xl text-xs font-medium text-[#515154] hover:text-[#1d1d1f] hover:bg-[#f5f5f7] transition-all flex items-center gap-3">
               <i data-feather="sparkles" class="w-4 h-4 shrink-0 text-[#0071e3]"></i>
-              <span class="truncate">Copiloto Vitinho (IA)</span>
+              <span class="truncate">Copiloto Vick (IA)</span>
             </button>
 
             <button id="nav-btn-email" onclick="trocarAbaPrincipal('email')"
@@ -497,6 +497,12 @@
                 <i data-feather="zap" class="w-4 h-4"></i>
               </button>
 
+              <!-- Botão Gravar Áudio (Microfone realocado à esquerda, livre do botão flutuante Vick IA) -->
+              <button type="button" id="chat-mic-btn" onclick="iniciarGravacaoAudio()" title="Gravar mensagem de voz"
+                class="h-9 w-9 bg-slate-100 hover:bg-blue-50 text-[#1d1d1f] hover:text-[#0071e3] rounded-xl flex items-center justify-center transition shrink-0 border border-slate-200/60 active:scale-95">
+                <i data-feather="mic" class="w-4 h-4"></i>
+              </button>
+
               <!-- Caixa de Texto Apple Capsule -->
               <div class="flex-1 bg-[#ebebed] focus-within:bg-white border border-transparent focus-within:border-[#0071e3] rounded-2xl focus-within:ring-2 focus-within:ring-blue-500/15 transition-all flex items-center px-4 py-2">
                 <textarea id="chat-input-text" rows="1" placeholder="Mensagem... (Enter envia, Shift+Enter pula linha)"
@@ -505,15 +511,9 @@
                   class="w-full bg-transparent text-xs text-[#1d1d1f] placeholder-[#86868b] resize-none focus:outline-none max-h-32 leading-relaxed"></textarea>
               </div>
 
-              <!-- Botão Gravar Áudio (Microfone - visível quando vazio) -->
-              <button type="button" id="chat-mic-btn" onclick="iniciarGravacaoAudio()" title="Gravar mensagem de voz"
-                class="h-9 w-9 bg-slate-100 hover:bg-blue-50 text-[#1d1d1f] hover:text-[#0071e3] rounded-full flex items-center justify-center transition shrink-0 border border-slate-200/60 active:scale-95">
-                <i data-feather="mic" class="w-4 h-4"></i>
-              </button>
-
               <!-- Botão Enviar Mensagem (Seta - visível quando há texto ou anexo) -->
               <button type="submit" id="chat-send-btn" title="Enviar mensagem"
-                class="hidden h-9 w-9 bg-[#0071e3] hover:bg-[#0077ed] text-white rounded-full flex items-center justify-center shadow-md shadow-blue-500/20 active:scale-95 transition shrink-0">
+                class="hidden h-9 w-9 bg-[#0071e3] hover:bg-[#0077ed] text-white rounded-full flex items-center justify-center shadow-md shadow-blue-500/20 active:scale-95 transition shrink-0 sm:mr-28">
                 <i data-feather="arrow-up" class="w-4 h-4"></i>
               </button>
             </form>
@@ -760,7 +760,7 @@
           </div>
           <div>
             <div class="flex items-center gap-2">
-              <h2 class="text-base font-bold text-[#1d1d1f] tracking-tight">Copiloto Vitinho</h2>
+              <h2 class="text-base font-bold text-[#1d1d1f] tracking-tight">Copiloto Vick</h2>
               <span class="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200/60 text-[10px] font-bold uppercase tracking-wider">
                 Soberano • SST
               </span>
@@ -873,7 +873,7 @@
         <div class="max-w-4xl mx-auto">
           <div class="bg-white border border-[#d2d2d7] focus-within:border-[#0071e3] focus-within:ring-2 focus-within:ring-blue-500/20 rounded-2xl p-2 sm:p-2.5 shadow-sm transition-all flex items-end gap-2">
             <textarea id="vitinho-prompt-input" rows="1"
-              placeholder="Converse com o Vitinho sobre empresas, prazos, exames ou normas de SST..."
+              placeholder="Converse com a Vick sobre empresas, prazos, exames ou normas de SST..."
               oninput="ajustarAlturaTextarea(this)"
               onkeydown="aoPressionarTeclaVitinho(event)"
               class="flex-1 bg-transparent border-0 focus:outline-none text-xs sm:text-sm text-[#1d1d1f] placeholder-[#86868b] resize-none max-h-36 py-1.5 px-2 font-normal leading-relaxed"></textarea>
@@ -885,7 +885,7 @@
             </button>
           </div>
           <p class="text-[10px] text-center text-[#86868b] mt-2">
-            Vitinho Copiloto • Respostas com dados reais da VitaCare Ocupacional • Nuvem Soberana Shinkō
+            Vick Copiloto • Respostas com dados reais da VitaCare Ocupacional • Nuvem Soberana Shinkō
           </p>
         </div>
       </div>
@@ -1741,7 +1741,7 @@
                         
                         <div class="px-1.5 py-0.8 rounded-lg text-[#515154] text-[9px] font-medium flex items-center gap-1">
                           <i data-feather="cpu" class="w-2.5 h-2.5 text-blue-500"></i>
-                          <span class="truncate">Vitinho IA</span>
+                          <span class="truncate">Vick IA</span>
                         </div>
 
                         <div class="px-1.5 py-0.8 rounded-lg text-[#515154] text-[9px] font-medium flex items-center gap-1">
@@ -2515,6 +2515,25 @@
 
         <div>
           <label class="block text-[11px] font-semibold text-[#86868b] uppercase tracking-wider mb-1.5">
+            Tipo de Demanda / Esteira Integrada
+          </label>
+          <div class="relative">
+            <select id="demanda-tipo"
+              class="w-full appearance-none px-4 py-2.5 pr-8 bg-[#f5f5f7] focus:bg-white border border-[#e5e5ea] focus:border-[#0071e3] rounded-xl text-xs font-semibold text-[#1d1d1f] focus:ring-4 focus:ring-blue-500/10 focus:outline-none cursor-pointer transition-all">
+              <option value="geral">Demanda Geral / Operacional</option>
+              <option value="pgr_pcmso">Esteira Integrada: PGR + PCMSO (Cartão Unificado)</option>
+              <option value="pgr">Elaboração / Renovação de PGR</option>
+              <option value="pcmso">Elaboração / Renovação de PCMSO</option>
+              <option value="aso">Agendamento / Exame ASO</option>
+            </select>
+            <div class="pointer-events-none absolute inset-y-0 right-0 flex items-center px-3 text-[#86868b]">
+              <i data-feather="chevron-down" class="w-3.5 h-3.5"></i>
+            </div>
+          </div>
+        </div>
+
+        <div>
+          <label class="block text-[11px] font-semibold text-[#86868b] uppercase tracking-wider mb-1.5">
             Descrição / Detalhes
           </label>
           <textarea id="demanda-descricao" rows="3" placeholder="Informações dos exames, nomes dos colaboradores ou observações da empresa..."
@@ -3197,6 +3216,11 @@
           <i data-feather="edit-3" class="w-3.5 h-3.5 text-[#0071e3]"></i>
           <span class="hidden sm:inline">Editar Dados</span>
         </button>
+        <button onclick="inativarEmpresaCliente()" title="Inativar empresa e mover pasta para 1-CLIENTES INATIVOS no Servidor Dell"
+          class="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-semibold border border-rose-200/60 shadow-2xs transition active:scale-95">
+          <i data-feather="archive" class="w-3.5 h-3.5"></i>
+          <span class="hidden sm:inline">Inativar</span>
+        </button>
         <button onclick="abrirModalGerarAcessoRH()" title="Liberar ou redefinir senha do Portal do Cliente"
           class="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-blue-50 hover:bg-blue-100 text-[#0071e3] text-xs font-semibold border border-blue-200/60 shadow-2xs transition active:scale-95">
           <i data-feather="key" class="w-3.5 h-3.5"></i>
@@ -3674,6 +3698,7 @@
               <option value="Retorno ao Trabalho">Retorno ao Trabalho</option>
               <option value="Mudança de Riscos">Mudança de Riscos</option>
               <option value="Demissional">Demissional</option>
+              <option value="Avaliação Ocupacional">Avaliação Ocupacional</option>
             </select>
           </div>
           <div>
@@ -3989,7 +4014,7 @@
             <i data-feather="file-text" class="w-4 h-4"></i>
           </div>
           <div class="min-w-0">
-            <h3 class="text-sm sm:text-base font-bold text-[#1d1d1f] truncate">Visualizar, Editar & Salvar PDF — Vitinho</h3>
+            <h3 class="text-sm sm:text-base font-bold text-[#1d1d1f] truncate">Visualizar, Editar & Salvar PDF — Vick</h3>
             <p class="text-[11px] text-[#86868b] truncate">Edite qualquer campo, confira a prévia real e salve apenas como <strong>novo arquivo</strong> no Servidor Dell.</p>
           </div>
         </div>
@@ -4086,7 +4111,7 @@
           </div>
 
           <div>
-            <label class="block text-[11px] font-semibold text-[#1d1d1f] mb-1">Observações & Próximos Passos (Pré-preenchido pelo Vitinho)</label>
+            <label class="block text-[11px] font-semibold text-[#1d1d1f] mb-1">Observações & Próximos Passos (Pré-preenchido pela Vick)</label>
             <textarea id="vpdf-observacoes" rows="4" class="w-full p-3 rounded-xl bg-[#f5f5f7] border border-[#e5e5ea] text-xs text-[#1d1d1f] leading-relaxed focus:bg-white focus:border-amber-500 outline-none resize-y"></textarea>
           </div>
 
@@ -4159,7 +4184,7 @@
             <i data-feather="sparkles" class="w-4 h-4"></i>
           </div>
           <div class="min-w-0">
-            <div class="text-xs font-bold leading-tight truncate">Copiloto Vitinho</div>
+            <div class="text-xs font-bold leading-tight truncate">Copiloto Vick</div>
             <div class="text-[10px] text-slate-300 truncate">Suporte SST • NRs 2026 & Base Real</div>
           </div>
         </div>
@@ -4188,7 +4213,7 @@
       <!-- Mensagens -->
       <div id="vitinho-fab-messages" class="flex-1 overflow-y-auto p-3.5 space-y-3 bg-[#fbfbfd] select-text">
         <div class="p-3 rounded-2xl bg-white border border-[#e5e5ea] text-xs text-[#1d1d1f] space-y-2 shadow-2xs">
-          <p class="font-semibold text-[#0f2942]">Olá! Sou o Vitinho 👋</p>
+          <p class="font-semibold text-[#0f2942]">Olá! Sou a Vick 👋</p>
           <p class="text-[11px] text-[#6e6e73] leading-relaxed">Pergunte sobre prazos de PGR/PCMSO, clientes, demandas do Kanban ou qualquer uma das 36 NRs ativas em 2026.</p>
           <div class="flex flex-wrap gap-1.5 pt-1">
             <button type="button" onclick="enviarPromptRapidoFab('Quais empresas têm PGR ou PCMSO vencendo nos próximos 30 dias?')" class="px-2.5 py-1 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-800 text-[10px] font-semibold transition">Vencimentos 30d</button>
@@ -4200,7 +4225,7 @@
 
       <!-- Input -->
       <form onsubmit="event.preventDefault(); enviarMensagemVitinhoFab();" class="p-2.5 bg-white border-t border-[#e5e5ea] flex items-center gap-2 shrink-0">
-        <input id="vitinho-fab-input" type="text" placeholder="Pergunte ao Vitinho..."
+        <input id="vitinho-fab-input" type="text" placeholder="Pergunte à Vick..."
           class="flex-1 h-9 px-3 rounded-xl bg-[#f5f5f7] border border-[#e5e5ea] text-xs text-[#1d1d1f] focus:bg-white focus:border-amber-500 outline-none">
         <button type="submit" class="h-9 w-9 rounded-xl bg-amber-600 hover:bg-amber-700 text-white flex items-center justify-center shadow-xs transition shrink-0" title="Enviar">
           <i data-feather="send" class="w-3.5 h-3.5"></i>
@@ -4211,11 +4236,11 @@
     <!-- Botão Flutuante (FAB) -->
     <button id="vitinho-fab-btn" type="button" onclick="alternarChatVitinhoFab()"
       class="h-14 px-4 rounded-full bg-[#0f2942] hover:bg-[#163a5f] text-white shadow-xl border-2 border-amber-500 flex items-center gap-2.5 transition-all hover:scale-105 active:scale-95"
-      title="Abrir Copiloto Vitinho">
+      title="Abrir Copiloto Vick">
       <span class="w-8 h-8 rounded-full bg-amber-500 text-white flex items-center justify-center shrink-0">
         <i data-feather="sparkles" class="w-4 h-4"></i>
       </span>
-      <span class="text-xs font-bold tracking-tight pr-1 hidden sm:inline">Vitinho IA</span>
+      <span class="text-xs font-bold tracking-tight pr-1 hidden sm:inline">Vick IA</span>
     </button>
   </div>
 

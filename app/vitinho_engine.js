@@ -4,6 +4,8 @@
  * Zero alucinação, conformidade estrita de NRs e sigilo LGPD.
  */
 
+const { buscarContextoNRs, listarResumoTodasNRs2026 } = require('./nrs_rag_2026');
+
 const OLLAMA_HOST = process.env.OLLAMA_URL || 'http://179.198.125.140:11434';
 const OLLAMA_MODEL = process.env.OLLAMA_MODEL || 'llama3.2:3b';
 
@@ -95,17 +97,28 @@ async function obterContextoEmpresa(pool, empresaId, nomeBusca = null) {
  */
 async function obterPanoramaGeral(pool) {
   try {
-    const [totaisRes, vencRes, kanbanRes, bloqueiosRes] = await Promise.all([
+    const [totaisRes, vencProxRes, vencidosRes, kanbanRes, bloqueiosRes] = await Promise.all([
       pool.query(`SELECT COUNT(*) as total FROM empresas_clientes WHERE status = 'ativo'`),
       pool.query(`
         SELECT v.tipo_documento, v.data_vencimento, v.status_alerta,
                COALESCE(e.nome_fantasia, e.razao_social) as empresa_nome
         FROM vencimentos_documentos v
         JOIN empresas_clientes e ON e.id = v.empresa_id
-        WHERE v.data_vencimento BETWEEN CURRENT_DATE - INTERVAL '15 days' AND CURRENT_DATE + INTERVAL '60 days'
+        WHERE v.data_vencimento >= CURRENT_DATE
+          AND v.data_vencimento <= CURRENT_DATE + INTERVAL '30 days'
           AND COALESCE(v.status_alerta, 'normal') <> 'renovado'
         ORDER BY v.data_vencimento ASC
-        LIMIT 10
+        LIMIT 15
+      `),
+      pool.query(`
+        SELECT v.tipo_documento, v.data_vencimento, v.status_alerta,
+               COALESCE(e.nome_fantasia, e.razao_social) as empresa_nome
+        FROM vencimentos_documentos v
+        JOIN empresas_clientes e ON e.id = v.empresa_id
+        WHERE v.data_vencimento < CURRENT_DATE
+          AND COALESCE(v.status_alerta, 'normal') <> 'renovado'
+        ORDER BY v.data_vencimento DESC
+        LIMIT 15
       `),
       pool.query(`
         SELECT status_coluna, COUNT(*) as qtd
@@ -124,7 +137,8 @@ async function obterPanoramaGeral(pool) {
 
     return {
       total_empresas_ativas: parseInt(totaisRes.rows[0]?.total || 0, 10),
-      vencimentos_proximos: vencRes.rows,
+      vencimentos_proximos: vencProxRes.rows,
+      vencimentos_vencidos: vencidosRes.rows,
       kanban_totais: kanbanRes.rows,
       demandas_bloqueadas: bloqueiosRes.rows
     };
@@ -133,6 +147,7 @@ async function obterPanoramaGeral(pool) {
     return {
       total_empresas_ativas: 0,
       vencimentos_proximos: [],
+      vencimentos_vencidos: [],
       kanban_totais: [],
       demandas_bloqueadas: []
     };
@@ -142,8 +157,8 @@ async function obterPanoramaGeral(pool) {
 /**
  * Monta o prompt do sistema para Vitinho com grounding estrito
  */
-function montarPromptSistema(ctxEmpresa, panorama) {
-  let prompt = `Você é o Vitinho, o Copiloto de Inteligência Artificial Oficial da VitaCare Ocupacional.
+function montarPromptSistema(ctxEmpresa, panorama, nrsRelevantes = []) {
+  let prompt = `Você é a Vick, a Copiloto de Inteligência Artificial Oficial da VitaCare Ocupacional.
 Sua missão é dar suporte executivo, clínico e operacional para a equipe da clínica (atendentes, recepção, TSTs e diretores).
 
 DIRETRIZES FUNDAMENTAIS:
@@ -204,14 +219,35 @@ ${ctxEmpresa.demandas.length === 0 ? 'Nenhuma demanda em aberto no Kanban.' : ct
 --------------------------------------------\n`;
   }
 
+  if (Array.isArray(nrsRelevantes) && nrsRelevantes.length > 0) {
+    prompt += `\n--------------------------------------------
+BASE RAG OFICIAL — NORMAS REGULAMENTADORAS ATIVAS EM 2026 (USE COMO FONTE PRIORITÁRIA):
+${nrsRelevantes.map(n => `• [${n.codigo} — ${n.titulo}]: ${n.conteudo}`).join('\n\n')}
+--------------------------------------------\n`;
+  }
+
   return prompt;
 }
 
 /**
  * Síntese determinística de alta precisão (Fallback caso Ollama esteja indisponível)
  */
-function gerarSinteseDeterministica(mensagem, ctxEmpresa, panorama) {
+function gerarSinteseDeterministica(mensagem, ctxEmpresa, panorama, nrsRelevantes = []) {
   const msgLower = (mensagem || '').toLowerCase();
+
+  // Pergunta sobre lista completa das NRs ativas em 2026
+  if (/(todas as nrs|quais nrs|nrs ativas|lista de nrs)/.test(msgLower)) {
+    return `📚 **Normas Regulamentadoras (NRs) Ativas em 2026 (36 NRs vigentes)**\n\n*(Nota: NR-02 e NR-27 foram revogadas.)*\n\n${listarResumoTodasNRs2026()}\n\nPergunte sobre qualquer NR específica (ex: *NR-01 Riscos Psicossociais*, *item 7.5.11 da NR-07*, *NR-15*, *NR-35* ou *eSocial S-2220/S-2240*) para ver as regras detalhadas.`;
+  }
+
+  // Pergunta sobre NR específica / eSocial SST (RAG 2026)
+  if (!ctxEmpresa && Array.isArray(nrsRelevantes) && nrsRelevantes.length > 0 && /(\bnr[\s-]*\d|demissional|7\.5\.11|esocial|insalubridade|periculosidade|ergonomia|psicossocia|cipa|sesmt|epi|altura|espaco confinado|ltcat)/.test(msgLower)) {
+    let txt = `📚 **Consulta Técnica SST — Base RAG Oficial NRs 2026:**\n\n`;
+    nrsRelevantes.forEach(n => {
+      txt += `### ${n.codigo} — ${n.titulo}\n${n.conteudo}\n\n`;
+    });
+    return txt.trim();
+  }
 
   // Caso tenha empresa selecionada
   if (ctxEmpresa) {
@@ -292,22 +328,47 @@ function gerarSinteseDeterministica(mensagem, ctxEmpresa, panorama) {
     return txt;
   }
 
-  // Vencimentos Gerais
-  if (msgLower.includes('venc') || msgLower.includes('pgr') || msgLower.includes('pcmso') || msgLower.includes('alerta')) {
-    if (!panorama.vencimentos_proximos || panorama.vencimentos_proximos.length === 0) {
-      return `✅ **Panorama de Vencimentos**\n\nNão há laudos vencendo nos próximos 60 dias cadastrados no sistema. A base de clientes ativos conta com **${panorama.total_empresas_ativas} empresas**.`;
+  // Vencimentos Gerais (separa estritamente "vencidos" de "próximos 30 dias")
+  if (msgLower.includes('venc') || msgLower.includes('pgr') || msgLower.includes('pcmso') || msgLower.includes('alerta') || msgLower.includes('atrasad')) {
+    const pediuVencidos = /\b(vencid[oa]s?|atrasad[oa]s?|expirad[oa]s?)\b/.test(msgLower) && !/pr[oó]ximos/.test(msgLower);
+
+    if (pediuVencidos) {
+      const listaVencidos = panorama.vencimentos_vencidos || [];
+      if (listaVencidos.length === 0) {
+        return `✅ **Laudos Vencidos**\n\nNão há laudos vencidos (anteriores a hoje) cadastrados na base.`;
+      }
+      let txt = `🔴 **Laudos Já Vencidos (anteriores a hoje):**\n\n`;
+      listaVencidos.forEach(v => {
+        const dt = formatarDataBR(v.data_vencimento);
+        txt += `• **${v.empresa_nome}**: ${v.tipo_documento} **VENCIDO em ${dt}**\n`;
+      });
+      txt += `\n*Dica:* Selecione um cliente no topo para auditar a ficha completa.`;
+      return txt;
     }
-    let txt = `🚨 **Próximos Vencimentos de Laudos (PGR / PCMSO) na Base:**\n\n`;
-    panorama.vencimentos_proximos.forEach(v => {
+
+    const listaProx = panorama.vencimentos_proximos || [];
+    const qtdVencidos = (panorama.vencimentos_vencidos || []).length;
+    if (listaProx.length === 0) {
+      let msg = `✅ **Próximos Vencimentos (próximos 30 dias)**\n\nNão há laudos (PGR/PCMSO) vencendo de hoje até os próximos 30 dias.`;
+      if (qtdVencidos > 0) {
+        msg += `\n\n⚠️ *Atenção:* Existem **${qtdVencidos} laudo(s) já vencido(s)** em datas anteriores. Pergunte *"quais laudos estão vencidos?"* para listar.`;
+      }
+      return msg;
+    }
+
+    let txt = `📅 **Próximos Vencimentos de Laudos (de hoje até +30 dias):**\n\n`;
+    listaProx.forEach(v => {
       const dt = formatarDataBR(v.data_vencimento);
       txt += `• **${v.empresa_nome}**: ${v.tipo_documento} vence em **${dt}**\n`;
     });
-    txt += `\n*Dica:* Selecione um cliente no topo para auditar a ficha completa.`;
+    if (qtdVencidos > 0) {
+      txt += `\n⚠️ *Nota:* Além destes, há **${qtdVencidos} laudo(s) já vencido(s)** — pergunte *"quais laudos estão vencidos?"* para ver os atrasados.`;
+    }
     return txt;
   }
 
   // Resposta padrão geral
-  return `Olá! Sou o **Vitinho**, copiloto operacional da VitaCare Ocupacional.\n\n` +
+  return `Olá! Sou a **Vick**, copiloto operacional da VitaCare Ocupacional.\n\n` +
     `No momento temos **${panorama.total_empresas_ativas} empresas ativas** na nossa base. Posso ajudar você com:\n\n` +
     `• **Auditoria de Clientes:** Selecione uma empresa ou cite o nome dela para ver CNPJ, exames, colaboradores e pastas no Dell.\n` +
     `• **Prazos de PGR e PCMSO:** Consulte quais empresas estão entrando na zona de alerta (60/30/15 dias).\n` +
@@ -361,8 +422,9 @@ async function responderVitinho(pool, { mensagem, empresa_id, historico = [] }) 
   // 2. Obter panorama geral
   const panorama = await obterPanoramaGeral(pool);
 
-  // 3. Montar prompt do sistema
-  const systemPrompt = montarPromptSistema(ctxEmpresa, panorama);
+  // 3. Recuperar NRs ativas em 2026 relevantes via RAG e montar prompt do sistema
+  const nrsRelevantes = buscarContextoNRs(mensagem, 3);
+  const systemPrompt = montarPromptSistema(ctxEmpresa, panorama, nrsRelevantes);
 
   // 4. Montar mensagens para o LLM
   const messages = [
@@ -417,6 +479,7 @@ async function responderVitinho(pool, { mensagem, empresa_id, historico = [] }) 
             nome: ctxEmpresa.empresa.nome_fantasia || ctxEmpresa.empresa.razao_social,
             cnpj: ctxEmpresa.empresa.cnpj
           } : null,
+          pdf_sugerido: detectarSugestaoPdf(mensagem, ctxEmpresa),
           motor: 'ollama_soberano'
         };
       }
@@ -426,7 +489,7 @@ async function responderVitinho(pool, { mensagem, empresa_id, historico = [] }) 
   }
 
   // 6. Fallback Determinístico Inteligente (Grounding 100% garantido)
-  const respostaFallback = gerarSinteseDeterministica(mensagem, ctxEmpresa, panorama);
+  const respostaFallback = gerarSinteseDeterministica(mensagem, ctxEmpresa, panorama, nrsRelevantes);
   return {
     resposta: respostaFallback,
     contexto_empresa: ctxEmpresa ? {
@@ -434,7 +497,31 @@ async function responderVitinho(pool, { mensagem, empresa_id, historico = [] }) 
       nome: ctxEmpresa.empresa.nome_fantasia || ctxEmpresa.empresa.razao_social,
       cnpj: ctxEmpresa.empresa.cnpj
     } : null,
+    pdf_sugerido: detectarSugestaoPdf(mensagem, ctxEmpresa),
     motor: 'sintese_dados_reais'
+  };
+}
+
+function detectarSugestaoPdf(mensagem, ctxEmpresa) {
+  const m = (mensagem || '').toLowerCase();
+  const pediuPdf = /\b(pdf|relat[oó]rio|proposta|laudo|documento|exportar|gerar)\b/.test(m);
+  if (!pediuPdf && !ctxEmpresa) return null;
+
+  let tipo = 'situacao_documental';
+  let label = 'Relatório de Situação Documental (PDF)';
+  if (/proposta|renova[cç][aã]o|or[cç]amento|comercial/.test(m)) {
+    tipo = 'proposta_comercial';
+    label = 'Proposta Comercial / Renovação SST (PDF)';
+  } else if (/raio.?x|executivo|panorama|demanda|kanban/.test(m)) {
+    tipo = 'raio_x_cliente';
+    label = 'Raio-X Executivo do Cliente (PDF)';
+  }
+
+  return {
+    tipo,
+    label,
+    empresa_id: ctxEmpresa ? ctxEmpresa.empresa.id : null,
+    empresa_nome: ctxEmpresa ? (ctxEmpresa.empresa.nome_fantasia || ctxEmpresa.empresa.razao_social) : null
   };
 }
 

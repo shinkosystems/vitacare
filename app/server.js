@@ -1365,25 +1365,9 @@ app.get('/api/kanban', authMiddleware, async (req, res) => {
     `;
     const params = [];
 
-    // Isolamento de Setor no Kanban (RBAC com acesso compartilhado Técnico <-> Agendamento):
-    if (req.user.role !== 'admin') {
-      if (['tecnico', 'agendamento'].includes(req.user.setor_padrao)) {
-        if (setor && ['tecnico', 'agendamento'].includes(setor)) {
-          params.push(setor);
-          query += ` AND d.setor = $${params.length}`;
-        } else if (setor === 'todos') {
-          query += ` AND d.setor IN ('tecnico', 'agendamento')`;
-        } else {
-          query += ` AND d.setor IN ('tecnico', 'agendamento')`;
-        }
-      } else if (setor && setor === req.user.setor_padrao) {
-        params.push(setor);
-        query += ` AND d.setor = $${params.length}`;
-      } else {
-        params.push(req.user.setor_padrao);
-        query += ` AND d.setor = $${params.length}`;
-      }
-    } else if (setor && setor !== 'todos') {
+    // Kanban Universal: todos os departamentos têm visibilidade geral do quadro
+    // (filtro por setor é aplicado apenas quando solicitado explicitamente na barra)
+    if (setor && setor !== 'todos') {
       params.push(setor);
       query += ` AND d.setor = $${params.length}`;
     }
@@ -2088,6 +2072,67 @@ app.put('/api/clientes/:id', authMiddleware, async (req, res) => {
     }
     console.error('Erro ao atualizar empresa cliente:', err);
     return res.status(500).json({ error: 'Erro ao atualizar empresa cliente' });
+  }
+});
+
+// Inativar empresa cliente e mover pasta no Servidor Dell para "1-CLIENTES INATIVOS"
+app.patch('/api/clientes/:id/inativar', authMiddleware, async (req, res) => {
+  const { id } = req.params;
+  try {
+    const empRes = await pool.query(
+      'SELECT id, razao_social, nome_fantasia, pasta_dell, status_ativo FROM empresas_clientes WHERE id = $1',
+      [id]
+    );
+    if (!empRes.rows.length) {
+      return res.status(404).json({ error: 'Empresa cliente não encontrada.' });
+    }
+    const emp = empRes.rows[0];
+    let pastaMovida = false;
+    let novoCaminhoDell = emp.pasta_dell || null;
+    let aviso = null;
+
+    if (emp.pasta_dell && !String(emp.pasta_dell).toUpperCase().startsWith('1-CLIENTES INATIVOS')) {
+      try {
+        const fsLocal = require('fs');
+        const resolved = resolverCaminhoDellSeguro('clientes', emp.pasta_dell);
+        const dirInativos = path.join(DELL_MOUNT_ROOT, 'clientes', '1-CLIENTES INATIVOS');
+        if (resolved && fsLocal.existsSync(resolved.fullPath) && fsLocal.existsSync(dirInativos)) {
+          const nomePasta = path.basename(resolved.cleanSub);
+          const destPath = path.join(dirInativos, nomePasta);
+          if (!fsLocal.existsSync(destPath)) {
+            fsLocal.renameSync(resolved.fullPath, destPath);
+            pastaMovida = true;
+            novoCaminhoDell = `1-CLIENTES INATIVOS/${nomePasta}`;
+          } else {
+            aviso = `Já existe uma pasta "${nomePasta}" dentro de 1-CLIENTES INATIVOS.`;
+          }
+        } else {
+          aviso = 'Pasta no Servidor Dell não localizada ou VPN offline no momento.';
+        }
+      } catch (fsErr) {
+        console.error('[Inativar Empresa Dell Move Error]:', fsErr.message);
+        aviso = 'Empresa inativada no sistema, mas houve erro ao mover pasta no Dell: ' + fsErr.message;
+      }
+    }
+
+    await pool.query(
+      `UPDATE empresas_clientes
+       SET status_ativo = FALSE,
+           pasta_dell = COALESCE($1, pasta_dell),
+           updated_at = CURRENT_TIMESTAMP
+       WHERE id = $2`,
+      [novoCaminhoDell, id]
+    );
+
+    return res.json({
+      ok: true,
+      pasta_movida: pastaMovida,
+      novo_caminho_dell: novoCaminhoDell,
+      aviso
+    });
+  } catch (err) {
+    console.error('[Inativar Empresa Error]:', err);
+    return res.status(500).json({ error: 'Erro ao inativar empresa cliente.' });
   }
 });
 
