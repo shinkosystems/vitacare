@@ -1606,6 +1606,30 @@ function popularSelectColunasKanban() {
   }
 }
 
+let kanbanDemandasCache = [];
+let kanbanBuscaTermo = '';
+let kanbanMostrarArquivados = false;
+
+function filtrarKanbanBusca(termo) {
+  kanbanBuscaTermo = (termo || '').trim().toLowerCase();
+  renderizarKanban(kanbanDemandasCache);
+}
+
+function alternarVisualizacaoArquivados() {
+  kanbanMostrarArquivados = !kanbanMostrarArquivados;
+  const btn = document.getElementById('btn-kanban-arquivados');
+  if (btn) {
+    if (kanbanMostrarArquivados) {
+      btn.classList.add('bg-slate-900', 'text-white', 'border-slate-900');
+      btn.classList.remove('bg-white', 'text-slate-700', 'border-[#e5e5ea]');
+    } else {
+      btn.classList.remove('bg-slate-900', 'text-white', 'border-slate-900');
+      btn.classList.add('bg-white', 'text-slate-700', 'border-[#e5e5ea]');
+    }
+  }
+  renderizarKanban(kanbanDemandasCache);
+}
+
 async function carregarKanban() {
   if (!token) return;
 
@@ -1618,7 +1642,8 @@ async function carregarKanban() {
     if (!res.ok) return;
 
     const demandas = await res.json();
-    renderizarKanban(demandas);
+    kanbanDemandasCache = Array.isArray(demandas) ? demandas : [];
+    renderizarKanban(kanbanDemandasCache);
   } catch (err) {
     console.error('Erro ao carregar Kanban:', err);
   }
@@ -1632,8 +1657,32 @@ function renderizarKanban(demandas) {
     { slug: 'triagem', titulo: 'Triagem / Novas', cor: 'amber', is_conclusao: false }
   ];
 
-  // Reconstrói as colunas dinamicamente conforme configuração do Admin
-  board.innerHTML = colsAtivas.map(col => {
+  // Filtra demandas pela busca em tempo real (título, descrição, setor, responsável, empresa, prioridade)
+  const termo = kanbanBuscaTermo;
+  const demandasFiltradas = !termo
+    ? demandas
+    : demandas.filter(d => {
+        const hay = [
+          d.titulo,
+          d.descricao,
+          d.setor,
+          d.responsavel_nome,
+          d.empresa_nome,
+          d.razao_social,
+          d.prioridade
+        ].filter(Boolean).join(' ').toLowerCase();
+        return hay.includes(termo);
+      });
+
+  const arquivadasTodas = demandas.filter(d => d.status_coluna === 'arquivado');
+  const arquivadasFiltradas = demandasFiltradas.filter(d => d.status_coluna === 'arquivado');
+  const ativasFiltradas = demandasFiltradas.filter(d => d.status_coluna !== 'arquivado');
+
+  const countArqBtn = document.getElementById('kanban-arquivados-count');
+  if (countArqBtn) countArqBtn.textContent = arquivadasTodas.length;
+
+  // Reconstrói as colunas dinamicamente + coluna padrão ARQUIVADO no final
+  const colunasHtml = colsAtivas.map(col => {
     const estilo = obterEstiloCorKanban(col.cor);
     const slugEsc = escapeHTML(col.slug);
     return `
@@ -1651,6 +1700,35 @@ function renderizarKanban(demandas) {
     `;
   }).join('');
 
+  const colunaArquivadoHtml = `
+    <div class="w-80 flex flex-col bg-slate-100/80 border-2 border-dashed border-slate-300/90 rounded-2xl overflow-hidden shrink-0 shadow-xs">
+      <div class="p-3 border-b border-slate-200/80 flex items-center justify-between bg-white/75">
+        <span class="text-xs font-semibold text-slate-600 uppercase tracking-wider flex items-center gap-1.5 truncate">
+          <i data-feather="archive" class="w-3.5 h-3.5 text-slate-500 shrink-0"></i>
+          <span class="truncate">ARQUIVADO</span>
+        </span>
+        <div class="flex items-center gap-1.5 shrink-0">
+          <span id="badge-count-arquivado" class="text-xs px-2 py-0.5 rounded-full bg-slate-200/80 text-slate-700 font-semibold">${arquivadasFiltradas.length}</span>
+          <button type="button" onclick="alternarVisualizacaoArquivados()" class="text-[10px] font-semibold px-2 py-0.5 rounded-lg bg-white border border-slate-200 text-slate-600 hover:text-slate-900 transition-colors">
+            ${kanbanMostrarArquivados ? 'Ocultar' : 'Ver'}
+          </button>
+        </div>
+      </div>
+      <div id="coluna-arquivado" ondragover="permitirDrop(event)" ondragleave="sairDrop(event)" ondrop="executarDropCard(event, 'arquivado')" class="flex-1 p-3 space-y-2.5 overflow-y-auto transition-colors rounded-xl">
+        ${!kanbanMostrarArquivados ? `
+          <div class="h-full min-h-[140px] flex flex-col items-center justify-center text-center p-4 text-slate-500">
+            <i data-feather="archive" class="w-6 h-6 text-slate-400 mb-2"></i>
+            <p class="text-xs font-semibold text-slate-600">Arraste cards aqui para arquivar</p>
+            <p class="text-[11px] text-slate-400 mt-1">${arquivadasTodas.length} card(s) arquivado(s)</p>
+            ${arquivadasTodas.length > 0 ? `<button type="button" onclick="alternarVisualizacaoArquivados()" class="mt-3 px-3 py-1.5 rounded-xl bg-white hover:bg-slate-50 border border-slate-200 text-[11px] font-semibold text-slate-700 shadow-2xs transition-colors">Visualizar arquivados</button>` : ''}
+          </div>
+        ` : ''}
+      </div>
+    </div>
+  `;
+
+  board.innerHTML = colunasHtml + colunaArquivadoHtml;
+
   const colunasEl = {};
   const contadores = {};
   colsAtivas.forEach(c => {
@@ -1662,7 +1740,7 @@ function renderizarKanban(demandas) {
   const firstSlug = colsAtivas[0].slug;
   const lastSlug = colsAtivas[colsAtivas.length - 1].slug;
 
-  demandas.forEach(d => {
+  ativasFiltradas.forEach(d => {
     const colName = colunasEl[d.status_coluna] ? d.status_coluna : fallbackSlug;
     if (colunasEl[colName]) {
       contadores[colName]++;
@@ -1717,6 +1795,42 @@ function renderizarKanban(demandas) {
       colunasEl[colName].appendChild(card);
     }
   });
+
+  // Renderiza cards arquivados quando o usuário ativar a visualização
+  if (kanbanMostrarArquivados) {
+    const colArqEl = document.getElementById('coluna-arquivado');
+    if (colArqEl) {
+      if (arquivadasFiltradas.length === 0) {
+        colArqEl.innerHTML = `<p class="text-xs text-slate-400 text-center py-6">Nenhum card arquivado encontrado.</p>`;
+      } else {
+        arquivadasFiltradas.forEach(d => {
+          const card = document.createElement('div');
+          card.draggable = true;
+          card.dataset.id = d.id;
+          card.ondragstart = (e) => iniciarDragCard(e, d.id);
+          card.ondragend = (e) => finalizarDragCard(e);
+          card.onclick = (e) => {
+            if (!e.target.closest('button')) abrirDetalhesDemanda(d.id);
+          };
+          card.className = 'p-3 bg-white/85 border border-slate-200 rounded-xl shadow-2xs hover:border-slate-400 transition-all space-y-1.5 cursor-pointer opacity-85 hover:opacity-100';
+          card.innerHTML = `
+            <div class="flex items-start justify-between gap-2">
+              <h4 class="text-xs font-semibold text-slate-700 leading-tight line-clamp-2">${escapeHTML(d.titulo)}</h4>
+              <button type="button" onclick="event.stopPropagation(); moverCardKanban('${d.id}', '${firstSlug}')"
+                class="px-2 py-0.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-[10px] font-semibold shrink-0 transition-colors"
+                title="Restaurar card para o Kanban">↩ Restaurar</button>
+            </div>
+            ${d.descricao ? `<p class="text-[11px] text-slate-500 line-clamp-2">${escapeHTML(d.descricao)}</p>` : ''}
+            <div class="text-[10px] text-slate-400 pt-1 border-t border-slate-100 flex items-center justify-between">
+              <span>Setor: <strong class="uppercase text-slate-600">${d.setor}</strong></span>
+              <span>Arquivado</span>
+            </div>
+          `;
+          colArqEl.appendChild(card);
+        });
+      }
+    }
+  }
 
   colsAtivas.forEach(c => {
     const badge = document.getElementById(`badge-count-${c.slug}`);

@@ -570,12 +570,29 @@
           <button onclick="filtrarKanbanSetor('tecnico')" id="kfilter-mobile-tecnico" class="flex-1 py-1 px-2 rounded-lg text-[#86868b] text-[11px] font-medium text-center transition-all">Técnico SST</button>
         </div>
 
-        <!-- Botão Nova Demanda no Desktop -->
-        <button onclick="abrirModalCriarDemanda(null)" 
-          class="hidden md:flex px-4 py-2 bg-[#0071e3] hover:bg-[#0077ed] text-white text-xs font-semibold rounded-xl shadow-[0_1px_2px_rgba(0,113,227,0.3)] transition-all active:scale-[0.98] items-center gap-2 shrink-0">
-          <i data-feather="plus" class="w-4 h-4"></i>
-          <span>Nova Demanda</span>
-        </button>
+        <!-- Busca + Botão Arquivados + Nova Demanda -->
+        <div class="flex items-center gap-2 w-full md:w-auto">
+          <div class="relative flex-1 md:w-64">
+            <i data-feather="search" class="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"></i>
+            <input type="search" id="kanban-search-input" oninput="filtrarKanbanBusca(this.value)"
+              placeholder="Buscar cards no Kanban..."
+              class="w-full pl-8 pr-3 py-1.5 bg-white border border-[#e5e5ea] rounded-xl text-xs text-[#1d1d1f] placeholder:text-[#86868b] focus:outline-none focus:border-[#0071e3] shadow-2xs transition-all">
+          </div>
+
+          <button type="button" id="btn-kanban-arquivados" onclick="alternarVisualizacaoArquivados()"
+            class="px-3 py-1.5 bg-white hover:bg-slate-50 text-slate-700 border border-[#e5e5ea] text-xs font-semibold rounded-xl shadow-2xs transition-all flex items-center gap-1.5 shrink-0"
+            title="Mostrar ou ocultar cards arquivados">
+            <i data-feather="archive" class="w-3.5 h-3.5 text-slate-500"></i>
+            <span class="hidden sm:inline">Arquivados</span>
+            <span id="kanban-arquivados-count" class="px-1.5 py-0.5 rounded-full bg-slate-100 text-slate-700 text-[10px] font-bold">0</span>
+          </button>
+
+          <button onclick="abrirModalCriarDemanda(null)" 
+            class="hidden md:flex px-4 py-2 bg-[#0071e3] hover:bg-[#0077ed] text-white text-xs font-semibold rounded-xl shadow-[0_1px_2px_rgba(0,113,227,0.3)] transition-all active:scale-[0.98] items-center gap-2 shrink-0">
+            <i data-feather="plus" class="w-4 h-4"></i>
+            <span>Nova Demanda</span>
+          </button>
+        </div>
       </div>
 
       <!-- Colunas do Kanban (Apple Trays — Dinâmicas via Admin) -->
