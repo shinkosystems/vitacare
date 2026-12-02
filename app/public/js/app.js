@@ -5724,6 +5724,100 @@ let chatInternoCanalAtivo = 'geral';
 let chatInternoTituloAtivo = '# Geral (Toda Equipe)';
 let chatInternoSubtituloAtivo = 'Avisos e alinhamentos gerais da VitaCare';
 let chatInternoTimer = null;
+let chatInternoColegasCache = [];
+let chatInternoMencoesSelecionadas = [];
+let chatInternoUltimaChecagemMencao = localStorage.getItem('vitacare_last_mention_read') || new Date(Date.now() - 3600000).toISOString();
+
+function verificarAutocompleteMencao(inputEl) {
+  const popup = document.getElementById('chat-interno-mencao-popup');
+  if (!popup) return;
+  const val = inputEl.value || '';
+  const match = val.match(/(?:^|\s)@([^\s@]*)$/);
+  if (!match) {
+    popup.classList.add('hidden');
+    return;
+  }
+  const termo = (match[1] || '').toLowerCase();
+  const opcoes = [
+    { id: 'todos', nome: 'Todos', setor_padrao: 'canal' },
+    ...chatInternoColegasCache
+  ].filter(o => !termo || o.nome.toLowerCase().includes(termo));
+
+  if (opcoes.length === 0) {
+    popup.classList.add('hidden');
+    return;
+  }
+
+  popup.innerHTML = opcoes.slice(0, 8).map(o => `
+    <button type="button" onclick="inserirMencaoChatInterno('${o.id}', '${escapeHTML(o.nome).replace(/'/g, "\\'")}')"
+      class="w-full text-left px-3 py-2 rounded-xl hover:bg-amber-50 text-xs flex items-center justify-between gap-2 transition-colors">
+      <span class="font-semibold text-slate-800 truncate">@${escapeHTML(o.nome)}</span>
+      <span class="text-[9px] uppercase px-1.5 py-0.5 rounded-full bg-slate-100 text-slate-500 shrink-0">${escapeHTML(o.setor_padrao || 'equipe')}</span>
+    </button>
+  `).join('');
+  popup.classList.remove('hidden');
+}
+
+function inserirMencaoChatInterno(id, nome) {
+  const input = document.getElementById('chat-interno-input');
+  const popup = document.getElementById('chat-interno-mencao-popup');
+  if (!input) return;
+  const val = input.value || '';
+  input.value = val.replace(/(?:^|\s)@([^\s@]*)$/, (m) => (m.startsWith(' ') ? ' ' : '') + `@${nome} `);
+  if (!chatInternoMencoesSelecionadas.some(x => x.id === id)) {
+    chatInternoMencoesSelecionadas.push({ id, nome });
+  }
+  if (popup) popup.classList.add('hidden');
+  input.focus();
+}
+
+function formatarConteudoComMencoes(texto, souEu, mencoes) {
+  let html = escapeHTML(texto).replace(/\n/g, '<br>');
+  const lista = Array.isArray(mencoes) && mencoes.length > 0
+    ? mencoes.map(m => m.nome).filter(Boolean)
+    : [];
+  // Destaca menções registradas + padrão @Palavra
+  const pillClass = souEu
+    ? 'inline-block px-1.5 py-0.5 rounded-md bg-white/25 text-white font-bold'
+    : 'inline-block px-1.5 py-0.5 rounded-md bg-amber-100 text-amber-900 font-bold border border-amber-200/80';
+
+  if (lista.length > 0) {
+    lista.forEach(nome => {
+      const escapedNome = escapeHTML(nome).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const re = new RegExp(`@${escapedNome}`, 'gi');
+      html = html.replace(re, `<span class="${pillClass}">@${escapeHTML(nome)}</span>`);
+    });
+  } else {
+    html = html.replace(/@([A-Za-zÀ-ÿ0-9_.-]+)/g, `<span class="${pillClass}">@$1</span>`);
+  }
+  return html;
+}
+
+async function verificarMencoesPendentesChatInterno() {
+  if (!token) return;
+  try {
+    const res = await fetch(`${API_BASE}/api/chat-interno/mencoes-recentes?desde=${encodeURIComponent(chatInternoUltimaChecagemMencao)}`, {
+      headers: { 'Authorization': `Bearer ${token}` }
+    });
+    if (!res.ok) return;
+    const mencoes = await res.json();
+    const badge = document.getElementById('badge-chat-interno-mencoes');
+    const sec = document.getElementById('chat-interno-section');
+    const estaAberto = sec && !sec.classList.contains('hidden');
+    if (badge) {
+      if (mencoes.length > 0 && !estaAberto) {
+        badge.textContent = mencoes.length;
+        badge.classList.remove('hidden');
+      } else {
+        badge.classList.add('hidden');
+      }
+    }
+  } catch (_) {}
+}
+
+setInterval(() => {
+  if (token) verificarMencoesPendentesChatInterno();
+}, 15000);
 
 async function carregarChatInterno() {
   if (!token) return;
@@ -5748,6 +5842,7 @@ async function carregarChatInterno() {
       }
 
       if (colegasEl) {
+        chatInternoColegasCache = data.colegas || [];
         const meuId = data.meu_id || usuario?.id || '';
         colegasEl.innerHTML = (data.colegas || []).map(op => {
           const dmId = 'dm:' + [meuId, op.id].sort().join(':');
@@ -5764,6 +5859,11 @@ async function carregarChatInterno() {
   } catch (err) {
     console.error('[Chat Interno Canais]:', err);
   }
+
+  chatInternoUltimaChecagemMencao = new Date().toISOString();
+  localStorage.setItem('vitacare_last_mention_read', chatInternoUltimaChecagemMencao);
+  const badgeMencao = document.getElementById('badge-chat-interno-mencoes');
+  if (badgeMencao) badgeMencao.classList.add('hidden');
 
   await carregarMensagensChatInterno();
   if (chatInternoTimer) clearInterval(chatInternoTimer);
@@ -5818,7 +5918,7 @@ async function carregarMensagensChatInterno(silencioso = false) {
             <span class="text-[10px] text-slate-400">${hora}</span>
           </div>
           <div class="max-w-[80%] sm:max-w-[65%] px-4 py-2.5 rounded-2xl text-xs leading-relaxed shadow-2xs ${souEu ? 'bg-[#0071e3] text-white rounded-tr-sm' : 'bg-white text-[#1d1d1f] border border-[#e5e5ea] rounded-tl-sm'}">
-            ${escapeHTML(m.conteudo).replace(/\n/g, '<br>')}
+            ${formatarConteudoComMencoes(m.conteudo, souEu, m.mencoes)}
           </div>
         </div>
       `;
@@ -5838,6 +5938,20 @@ async function enviarMensagemChatInterno(e) {
   if (!input) return;
   const conteudo = input.value.trim();
   if (!conteudo) return;
+  const popup = document.getElementById('chat-interno-mencao-popup');
+  if (popup) popup.classList.add('hidden');
+
+  // Detecta menções realmente presentes no texto enviado
+  const mencoesFinais = [];
+  if (/@todos\b/i.test(conteudo)) {
+    mencoesFinais.push({ id: 'todos', nome: 'Todos' });
+  }
+  chatInternoColegasCache.forEach(op => {
+    if (conteudo.toLowerCase().includes(`@${op.nome.toLowerCase()}`)) {
+      mencoesFinais.push({ id: op.id, nome: op.nome });
+    }
+  });
+  chatInternoMencoesSelecionadas = [];
   input.value = '';
   try {
     const res = await fetch(`${API_BASE}/api/chat-interno/mensagens`, {
@@ -5846,7 +5960,7 @@ async function enviarMensagemChatInterno(e) {
         'Content-Type': 'application/json',
         'Authorization': `Bearer ${token}`
       },
-      body: JSON.stringify({ canal: chatInternoCanalAtivo, conteudo })
+      body: JSON.stringify({ canal: chatInternoCanalAtivo, conteudo, mencoes: mencoesFinais })
     });
     if (res.ok) {
       await carregarMensagensChatInterno(false);

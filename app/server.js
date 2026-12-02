@@ -2819,7 +2819,7 @@ app.get('/api/chat-interno/mensagens', authMiddleware, async (req, res) => {
   const canal = String(req.query.canal || 'geral').trim().slice(0, 120);
   try {
     const result = await pool.query(
-      `SELECT m.id, m.canal, m.remetente_id, m.remetente_nome, m.remetente_setor, m.conteudo, m.created_at,
+      `SELECT m.id, m.canal, m.remetente_id, m.remetente_nome, m.remetente_setor, m.conteudo, m.mencoes, m.created_at,
               o.avatar_url AS remetente_avatar
          FROM mensagens_chat_interno m
          LEFT JOIN operadores o ON o.id = m.remetente_id
@@ -2838,20 +2838,43 @@ app.get('/api/chat-interno/mensagens', authMiddleware, async (req, res) => {
 app.post('/api/chat-interno/mensagens', authMiddleware, async (req, res) => {
   const canal = String(req.body?.canal || 'geral').trim().slice(0, 120);
   const conteudo = String(req.body?.conteudo || '').trim();
+  const mencoes = Array.isArray(req.body?.mencoes) ? req.body.mencoes : [];
   if (!conteudo) {
     return res.status(400).json({ error: 'Digite uma mensagem para enviar.' });
   }
   try {
     const result = await pool.query(
-      `INSERT INTO mensagens_chat_interno (canal, remetente_id, remetente_nome, remetente_setor, conteudo)
-       VALUES ($1, $2, $3, $4, $5)
+      `INSERT INTO mensagens_chat_interno (canal, remetente_id, remetente_nome, remetente_setor, conteudo, mencoes)
+       VALUES ($1, $2, $3, $4, $5, $6::jsonb)
        RETURNING *`,
-      [canal, req.user.id || null, req.user.nome || 'Operador', req.user.setor_padrao || 'geral', conteudo]
+      [canal, req.user.id || null, req.user.nome || 'Operador', req.user.setor_padrao || 'geral', conteudo, JSON.stringify(mencoes)]
     );
     return res.status(201).json(result.rows[0]);
   } catch (err) {
     console.error('[Chat Interno Post Error]:', err);
     return res.status(500).json({ error: 'Erro ao enviar mensagem no chat interno' });
+  }
+});
+
+app.get('/api/chat-interno/mencoes-recentes', authMiddleware, async (req, res) => {
+  const desde = req.query.desde || new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
+  try {
+    const result = await pool.query(
+      `SELECT id, canal, remetente_nome, conteudo, created_at
+         FROM mensagens_chat_interno
+        WHERE remetente_id IS DISTINCT FROM $1
+          AND created_at > $2
+          AND (
+            mencoes @> jsonb_build_array(jsonb_build_object('id', $1::text))
+            OR mencoes @> '[{"id":"todos"}]'::jsonb
+          )
+        ORDER BY created_at DESC
+        LIMIT 20`,
+      [req.user.id, desde]
+    );
+    return res.json(result.rows);
+  } catch (err) {
+    return res.status(500).json({ error: 'Erro ao buscar menções' });
   }
 });
 
