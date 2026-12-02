@@ -54,7 +54,7 @@ app.use(express.static(path.join(__dirname, 'public')));
 // ------------------------------------------------------------------------------
 const VISOES_PERMITIDAS = ['admin', 'comercial', 'agendamento', 'tecnico'];
 
-const authMiddleware = (req, res, next) => {
+const authMiddleware = async (req, res, next) => {
   const authHeader = req.headers.authorization;
   const token = (authHeader && authHeader.startsWith('Bearer '))
     ? authHeader.split(' ')[1]
@@ -65,15 +65,36 @@ const authMiddleware = (req, res, next) => {
   }
   try {
     const decoded = jwt.verify(token, JWT_SECRET);
-    req.user = decoded;
+    req.user = { ...decoded };
+
+    // Sincroniza setor_padrao, role e nome em tempo real do banco (evita JWT defasado após edição de operador)
+    if (decoded.id) {
+      try {
+        const freshRes = await pool.query(
+          'SELECT nome, role, setor_padrao, ativo FROM operadores WHERE id = $1',
+          [decoded.id]
+        );
+        if (freshRes.rows.length > 0) {
+          const fresh = freshRes.rows[0];
+          if (fresh.ativo === false) {
+            return res.status(403).json({ error: 'Usuário desativado.' });
+          }
+          req.user.nome = fresh.nome || req.user.nome;
+          req.user.role = fresh.role || req.user.role;
+          req.user.setor_padrao = fresh.setor_padrao || req.user.setor_padrao;
+        }
+      } catch (syncErr) {
+        // Fallback silencioso para claims do JWT em caso de erro transitório
+      }
+    }
 
     // Seletor de cargo (modo de visualização): honrado SOMENTE se o token pertence a um
     // operador com a permissão pode_alternar_visao. Para os demais, o header é ignorado.
     const visaoSolicitada = (req.headers['x-view-as'] || '').toString().toLowerCase();
     if (decoded.pode_alternar_visao === true && VISOES_PERMITIDAS.includes(visaoSolicitada)) {
       req.user = visaoSolicitada === 'admin'
-        ? { ...decoded, role: 'admin' }
-        : { ...decoded, role: 'operador', setor_padrao: visaoSolicitada };
+        ? { ...req.user, role: 'admin' }
+        : { ...req.user, role: 'operador', setor_padrao: visaoSolicitada };
     }
     next();
   } catch (err) {
@@ -482,6 +503,30 @@ app.post('/webhook/waha', async (req, res) => {
 
       const direcao = isFromMe ? 'outbound' : 'inbound';
       const mediaUrl = payload.media?.url || null;
+
+      // Reconciliação anti-duplicação de eco outbound: se o operador acabou de enviar pelo painel
+      // e o sendText não retornou waha_message_id (ficou NULL), vincula o ID do webhook na mesma linha
+      if (isFromMe && wahaMsgId) {
+        const reconcileRes = await pool.query(
+          `UPDATE mensagens
+              SET waha_message_id = $1
+            WHERE id = (
+              SELECT id FROM mensagens
+               WHERE conversa_id = $2
+                 AND direcao = 'outbound'
+                 AND waha_message_id IS NULL
+                 AND TRIM(conteudo) = TRIM($3)
+                 AND created_at >= NOW() - INTERVAL '30 seconds'
+               ORDER BY created_at DESC
+               LIMIT 1
+            )
+            RETURNING id`,
+          [wahaMsgId, conversaId, corpoMensagem]
+        );
+        if (reconcileRes.rows.length > 0) {
+          return; // Eco reconciliado com a mensagem já salva pelo painel
+        }
+      }
 
       // Inserção atômica idempotente: se houver colisão de waha_message_id (índice parcial), aborta sem erro nem duplicação
       const insertMsgResult = await pool.query(
@@ -905,7 +950,9 @@ app.post('/api/conversas/:id/mensagens', authMiddleware, async (req, res) => {
 
       if (response.ok) {
         const data = await response.json();
-        wahaId = data?.id || null;
+        wahaId = (typeof data?.id === 'string' && data.id)
+          ? data.id
+          : (data?.id?._serialized || data?.key?.id || null);
         if (wahaId) registrarOuChecarWahaMsgId(wahaId);
       } else {
         console.warn('[WAHA Warning]: Resposta não-200 do WAHA ao enviar mensagem');
@@ -1191,14 +1238,23 @@ app.post('/api/kanban/colunas', authMiddleware, async (req, res) => {
   if (!titulo || !String(titulo).trim()) {
     return res.status(400).json({ error: 'O título da coluna é obrigatório.' });
   }
-  const slugFinal = gerarSlugColunaKanban(slug || titulo);
-  if (!slugFinal) {
+  const slugBase = gerarSlugColunaKanban(slug || titulo);
+  if (!slugBase) {
     return res.status(400).json({ error: 'Não foi possível gerar um identificador válido para a coluna.' });
   }
   const coresPermitidas = ['amber', 'blue', 'sky', 'emerald', 'violet', 'rose', 'orange', 'slate'];
   const corFinal = coresPermitidas.includes(cor) ? cor : 'amber';
 
   try {
+    // Auto-desambiguação de slug: permite criar "CONCLUÍDO" mesmo se uma coluna antiga renomeada ainda usar slug "concluido"
+    let slugFinal = slugBase;
+    let sufixo = 2;
+    while (true) {
+      const existsRes = await pool.query('SELECT 1 FROM kanban_colunas WHERE slug = $1', [slugFinal]);
+      if (existsRes.rows.length === 0) break;
+      slugFinal = `${slugBase}_${sufixo++}`;
+    }
+
     const maxRes = await pool.query('SELECT COALESCE(MAX(ordem), 0) AS max_ordem FROM kanban_colunas');
     const novaOrdem = parseInt(maxRes.rows[0]?.max_ordem || 0, 10) + 1;
 
