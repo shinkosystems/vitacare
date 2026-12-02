@@ -143,14 +143,14 @@ function iniciarApp() {
 function obterAbasPermitidas() {
   if (!usuario) return ['chat', 'vitinho'];
   if (usuario.role === 'admin') {
-    return ['chat', 'vitinho', 'email', 'kanban', 'calendario', 'clientes', 'arquivos', 'inspecoes', 'waha', 'admin', 'agenda'];
+    return ['chat', 'vitinho', 'email', 'kanban', 'chat-interno', 'calendario', 'clientes', 'arquivos', 'inspecoes', 'waha', 'admin', 'agenda'];
   }
   const setor = usuario.setor_padrao || 'comercial';
   if (setor === 'tecnico' || setor === 'agendamento') {
-    return ['chat', 'vitinho', 'email', 'kanban', 'calendario', 'clientes', 'arquivos', 'inspecoes', 'agenda'];
+    return ['chat', 'vitinho', 'email', 'kanban', 'chat-interno', 'calendario', 'clientes', 'arquivos', 'inspecoes', 'agenda'];
   }
   // comercial
-  return ['chat', 'vitinho', 'email', 'kanban', 'calendario', 'clientes', 'arquivos'];
+  return ['chat', 'vitinho', 'email', 'kanban', 'chat-interno', 'calendario', 'clientes', 'arquivos'];
 }
 
 function abaPermitida(aba) {
@@ -359,6 +359,7 @@ function trocarAbaPrincipal(aba) {
     vitinho: document.getElementById('nav-btn-vitinho'),
     email: document.getElementById('nav-btn-email'),
     kanban: document.getElementById('nav-btn-kanban'),
+    'chat-interno': document.getElementById('nav-btn-chat-interno'),
     calendario: document.getElementById('nav-btn-calendario'),
     clientes: document.getElementById('nav-btn-clientes'),
     arquivos: document.getElementById('nav-btn-arquivos'),
@@ -371,6 +372,7 @@ function trocarAbaPrincipal(aba) {
   const secVitinho = document.getElementById('vitinho-section');
   const secEmail = document.getElementById('email-section');
   const secKanban = document.getElementById('kanban-section');
+  const secChatInterno = document.getElementById('chat-interno-section');
   const secCalendario = document.getElementById('calendario-section');
   const secClientes = document.getElementById('clientes-section');
   const secArquivos = document.getElementById('arquivos-section');
@@ -403,6 +405,8 @@ function trocarAbaPrincipal(aba) {
   if (secVitinho) secVitinho.classList.add('hidden');
   if (secEmail) secEmail.classList.add('hidden');
   secKanban.classList.add('hidden');
+  if (secChatInterno) secChatInterno.classList.add('hidden');
+  if (chatInternoTimer) { clearInterval(chatInternoTimer); chatInternoTimer = null; }
   if (secCalendario) secCalendario.classList.add('hidden');
   if (secClientes) secClientes.classList.add('hidden');
   if (secArquivos) secArquivos.classList.add('hidden');
@@ -421,6 +425,9 @@ function trocarAbaPrincipal(aba) {
   } else if (aba === 'kanban') {
     secKanban.classList.remove('hidden');
     carregarKanban();
+  } else if (aba === 'chat-interno') {
+    if (secChatInterno) secChatInterno.classList.remove('hidden');
+    carregarChatInterno();
   } else if (aba === 'calendario') {
     if (secCalendario) secCalendario.classList.remove('hidden');
     if (window.carregarCalendarioIntegrado) window.carregarCalendarioIntegrado();
@@ -5706,5 +5713,145 @@ async function inativarEmpresaCliente() {
     if (typeof carregarClientes === 'function') carregarClientes();
   } catch (err) {
     alert('Erro de conexão ao inativar empresa.');
+  }
+}
+
+
+// ============================================================================
+// CHAT INTERNO DA EQUIPE VITACARE [VITA-ATA-03]
+// ============================================================================
+let chatInternoCanalAtivo = 'geral';
+let chatInternoTituloAtivo = '# Geral (Toda Equipe)';
+let chatInternoSubtituloAtivo = 'Avisos e alinhamentos gerais da VitaCare';
+let chatInternoTimer = null;
+
+async function carregarChatInterno() {
+  if (!token) return;
+  try {
+    const res = await fetch(`${API_BASE}/api/chat-interno/canais`, {
+      headers: { 'Authorization': `Bearer ${token}` }
+    });
+    if (res.ok) {
+      const data = await res.json();
+      const canaisEl = document.getElementById('chat-interno-canais-lista');
+      const colegasEl = document.getElementById('chat-interno-colegas-lista');
+
+      if (canaisEl) {
+        canaisEl.innerHTML = (data.canais || []).map(c => {
+          const ativo = chatInternoCanalAtivo === c.id;
+          return `<button type="button" onclick="selecionarCanalChatInterno('${c.id}', '# ${escapeHTML(c.nome)}', '${escapeHTML(c.descricao)}')"
+            class="w-full text-left px-3 py-2 rounded-xl text-xs transition-all flex items-center gap-2 ${ativo ? 'bg-blue-50 text-[#0071e3] font-bold' : 'text-[#515154] hover:bg-[#f5f5f7] font-medium'}">
+            <span class="text-slate-400 font-bold">#</span>
+            <span class="truncate">${escapeHTML(c.nome)}</span>
+          </button>`;
+        }).join('');
+      }
+
+      if (colegasEl) {
+        const meuId = data.meu_id || usuario?.id || '';
+        colegasEl.innerHTML = (data.colegas || []).map(op => {
+          const dmId = 'dm:' + [meuId, op.id].sort().join(':');
+          const ativo = chatInternoCanalAtivo === dmId;
+          const setorTxt = op.setor_padrao ? `Setor: ${op.setor_padrao}` : 'Equipe VitaCare';
+          return `<button type="button" onclick="selecionarCanalChatInterno('${dmId}', '${escapeHTML(op.nome)}', 'Mensagem direta • ${escapeHTML(setorTxt)}')"
+            class="w-full text-left px-3 py-2 rounded-xl text-xs transition-all flex items-center justify-between gap-2 ${ativo ? 'bg-blue-50 text-[#0071e3] font-bold' : 'text-[#515154] hover:bg-[#f5f5f7] font-medium'}">
+            <span class="truncate">${escapeHTML(op.nome)}</span>
+            <span class="text-[9px] uppercase px-1.5 py-0.5 rounded-full bg-slate-100 text-slate-500 shrink-0">${escapeHTML(op.setor_padrao || 'equipe')}</span>
+          </button>`;
+        }).join('') || '<p class="text-[11px] text-slate-400 px-2">Nenhum outro operador ativo.</p>';
+      }
+    }
+  } catch (err) {
+    console.error('[Chat Interno Canais]:', err);
+  }
+
+  await carregarMensagensChatInterno();
+  if (chatInternoTimer) clearInterval(chatInternoTimer);
+  chatInternoTimer = setInterval(() => {
+    const sec = document.getElementById('chat-interno-section');
+    if (sec && !sec.classList.contains('hidden')) {
+      carregarMensagensChatInterno(true);
+    }
+  }, 5000);
+}
+
+function selecionarCanalChatInterno(canalId, titulo, subtitulo) {
+  chatInternoCanalAtivo = canalId;
+  chatInternoTituloAtivo = titulo;
+  chatInternoSubtituloAtivo = subtitulo;
+  const tEl = document.getElementById('chat-interno-titulo');
+  const sEl = document.getElementById('chat-interno-subtitulo');
+  if (tEl) tEl.textContent = titulo;
+  if (sEl) sEl.textContent = subtitulo;
+  carregarChatInterno();
+}
+
+async function carregarMensagensChatInterno(silencioso = false) {
+  if (!token) return;
+  const box = document.getElementById('chat-interno-mensagens');
+  if (!box) return;
+  try {
+    const res = await fetch(`${API_BASE}/api/chat-interno/mensagens?canal=${encodeURIComponent(chatInternoCanalAtivo)}`, {
+      headers: { 'Authorization': `Bearer ${token}` }
+    });
+    if (!res.ok) return;
+    const msgs = await res.json();
+    const estavaNoFim = box.scrollHeight - box.scrollTop - box.clientHeight < 80;
+
+    if (!msgs || msgs.length === 0) {
+      box.innerHTML = `<div class="h-full flex flex-col items-center justify-center text-center py-12 text-slate-400">
+        <p class="text-xs font-semibold text-slate-600">Nenhuma mensagem neste canal ainda</p>
+        <p class="text-[11px] text-slate-400 mt-1">Envie a primeira mensagem abaixo para iniciar a conversa com a equipe.</p>
+      </div>`;
+      return;
+    }
+
+    const meuId = usuario?.id;
+    box.innerHTML = msgs.map(m => {
+      const souEu = meuId && m.remetente_id === meuId;
+      const hora = m.created_at ? new Date(m.created_at).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) : '';
+      return `
+        <div class="flex flex-col ${souEu ? 'items-end' : 'items-start'}">
+          <div class="flex items-center gap-1.5 mb-1 px-1">
+            <span class="text-[11px] font-bold text-slate-700">${escapeHTML(m.remetente_nome)}</span>
+            ${m.remetente_setor ? `<span class="text-[9px] uppercase font-semibold px-1.5 py-0.5 rounded-full bg-slate-200/70 text-slate-600">${escapeHTML(m.remetente_setor)}</span>` : ''}
+            <span class="text-[10px] text-slate-400">${hora}</span>
+          </div>
+          <div class="max-w-[80%] sm:max-w-[65%] px-4 py-2.5 rounded-2xl text-xs leading-relaxed shadow-2xs ${souEu ? 'bg-[#0071e3] text-white rounded-tr-sm' : 'bg-white text-[#1d1d1f] border border-[#e5e5ea] rounded-tl-sm'}">
+            ${escapeHTML(m.conteudo).replace(/\n/g, '<br>')}
+          </div>
+        </div>
+      `;
+    }).join('');
+
+    if (!silencioso || estavaNoFim) {
+      box.scrollTop = box.scrollHeight;
+    }
+  } catch (err) {
+    console.error('[Chat Interno Mensagens]:', err);
+  }
+}
+
+async function enviarMensagemChatInterno(e) {
+  e.preventDefault();
+  const input = document.getElementById('chat-interno-input');
+  if (!input) return;
+  const conteudo = input.value.trim();
+  if (!conteudo) return;
+  input.value = '';
+  try {
+    const res = await fetch(`${API_BASE}/api/chat-interno/mensagens`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': `Bearer ${token}`
+      },
+      body: JSON.stringify({ canal: chatInternoCanalAtivo, conteudo })
+    });
+    if (res.ok) {
+      await carregarMensagensChatInterno(false);
+    }
+  } catch (err) {
+    console.error('[Chat Interno Send]:', err);
   }
 }

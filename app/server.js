@@ -2791,6 +2791,71 @@ app.get('/api/operadores', authMiddleware, async (req, res) => {
 });
 
 // ------------------------------------------------------------------------------
+// CHAT INTERNO DA EQUIPE VITACARE [VITA-ATA-03]
+// ------------------------------------------------------------------------------
+app.get('/api/chat-interno/canais', authMiddleware, async (req, res) => {
+  try {
+    const ops = await pool.query(
+      'SELECT id, nome, email, setor_padrao, role, avatar_url FROM operadores WHERE ativo = TRUE ORDER BY nome ASC'
+    );
+    const canais = [
+      { id: 'geral', nome: 'Geral (Toda Equipe)', tipo: 'canal', descricao: 'Avisos e alinhamentos gerais da VitaCare' },
+      { id: 'comercial', nome: 'Comercial', tipo: 'canal', descricao: 'Propostas, renovações e vendas' },
+      { id: 'agendamento', nome: 'Agendamento & RH', tipo: 'canal', descricao: 'Exames ASO, clínicas e recepção' },
+      { id: 'tecnico', nome: 'Técnico SST & Medicina', tipo: 'canal', descricao: 'PGR, PCMSO, laudos e eSocial' },
+    ];
+    return res.json({
+      canais,
+      colegas: ops.rows.filter(o => o.id !== req.user.id),
+      meu_id: req.user.id
+    });
+  } catch (err) {
+    console.error('[Chat Interno Canais Error]:', err);
+    return res.status(500).json({ error: 'Erro ao carregar canais do chat interno' });
+  }
+});
+
+app.get('/api/chat-interno/mensagens', authMiddleware, async (req, res) => {
+  const canal = String(req.query.canal || 'geral').trim().slice(0, 120);
+  try {
+    const result = await pool.query(
+      `SELECT m.id, m.canal, m.remetente_id, m.remetente_nome, m.remetente_setor, m.conteudo, m.created_at,
+              o.avatar_url AS remetente_avatar
+         FROM mensagens_chat_interno m
+         LEFT JOIN operadores o ON o.id = m.remetente_id
+        WHERE m.canal = $1
+        ORDER BY m.created_at ASC
+        LIMIT 150`,
+      [canal]
+    );
+    return res.json(result.rows);
+  } catch (err) {
+    console.error('[Chat Interno Get Error]:', err);
+    return res.status(500).json({ error: 'Erro ao carregar mensagens do chat interno' });
+  }
+});
+
+app.post('/api/chat-interno/mensagens', authMiddleware, async (req, res) => {
+  const canal = String(req.body?.canal || 'geral').trim().slice(0, 120);
+  const conteudo = String(req.body?.conteudo || '').trim();
+  if (!conteudo) {
+    return res.status(400).json({ error: 'Digite uma mensagem para enviar.' });
+  }
+  try {
+    const result = await pool.query(
+      `INSERT INTO mensagens_chat_interno (canal, remetente_id, remetente_nome, remetente_setor, conteudo)
+       VALUES ($1, $2, $3, $4, $5)
+       RETURNING *`,
+      [canal, req.user.id || null, req.user.nome || 'Operador', req.user.setor_padrao || 'geral', conteudo]
+    );
+    return res.status(201).json(result.rows[0]);
+  } catch (err) {
+    console.error('[Chat Interno Post Error]:', err);
+    return res.status(500).json({ error: 'Erro ao enviar mensagem no chat interno' });
+  }
+});
+
+// ------------------------------------------------------------------------------
 // ROTAS DE ADMINISTRAÇÃO EXECUTIVA (DASHBOARD COM FILTRO & GESTÃO DE USUÁRIOS)
 // ------------------------------------------------------------------------------
 
