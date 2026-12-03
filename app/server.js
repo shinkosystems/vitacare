@@ -879,18 +879,29 @@ app.post('/api/conversas/:id/transferir-seletivo', authMiddleware, async (req, r
     const notaLimpa = String(nota_interna || '').trim().slice(0, 2000);
     const operadorId = req.user.id && uuidRegex.test(String(req.user.id)) ? req.user.id : null;
 
-    const insRes = await pool.query(
-      `INSERT INTO transferencias_seletivas
-         (conversa_id, setor_origem, setor_destino, operador_id, modo_historico, mensagens_liberadas_ids, nota_interna)
-       VALUES ($1, $2, $3, $4, $5, $6::uuid[], $7)
-       RETURNING *`,
-      [id, setorOrigem, setor_destino, operadorId, modo_historico, idsLimpos, notaLimpa]
-    );
+    const client = await pool.connect();
+    let insRes;
+    try {
+      await client.query('BEGIN');
+      insRes = await client.query(
+        `INSERT INTO transferencias_seletivas
+           (conversa_id, setor_origem, setor_destino, operador_id, modo_historico, mensagens_liberadas_ids, nota_interna)
+         VALUES ($1, $2, $3, $4, $5, $6::uuid[], $7)
+         RETURNING *`,
+        [id, setorOrigem, setor_destino, operadorId, modo_historico, idsLimpos, notaLimpa]
+      );
 
-    await pool.query(
-      'UPDATE conversas_whatsapp SET setor_atual = $1, updated_at = NOW() WHERE id = $2',
-      [setor_destino, id]
-    );
+      await client.query(
+        'UPDATE conversas_whatsapp SET setor_atual = $1, ultima_mensagem_at = CURRENT_TIMESTAMP WHERE id = $2',
+        [setor_destino, id]
+      );
+      await client.query('COMMIT');
+    } catch (txErr) {
+      await client.query('ROLLBACK').catch(() => {});
+      throw txErr;
+    } finally {
+      client.release();
+    }
 
     return res.json({
       ok: true,
@@ -1418,6 +1429,12 @@ app.get('/api/kanban', authMiddleware, async (req, res) => {
       LEFT JOIN operadores o ON d.responsavel_id = o.id
       LEFT JOIN demandas_kanban dep ON d.depende_de_id = dep.id
       WHERE 1=1
+        AND (
+          e.id IS NULL OR (
+            COALESCE(LOWER(e.status), 'ativo') <> 'inativo'
+            AND COALESCE(e.pasta_dell, '') NOT ILIKE '%INATIV%'
+          )
+        )
     `;
     const params = [];
 
@@ -1730,6 +1747,24 @@ app.patch('/api/kanban/:id', authMiddleware, async (req, res) => {
   } catch (err) {
     console.error('[Kanban Update Error]:', err);
     return res.status(500).json({ error: 'Erro ao atualizar demanda' });
+  }
+});
+
+// Excluir cartão/demanda do Kanban permanentemente
+app.delete('/api/kanban/:id', authMiddleware, async (req, res) => {
+  const { id } = req.params;
+  try {
+    const exists = await pool.query('SELECT id, titulo FROM demandas_kanban WHERE id = $1', [id]);
+    if (!exists.rows.length) {
+      return res.status(404).json({ error: 'Cartão não encontrado no Kanban.' });
+    }
+    await pool.query('UPDATE demandas_kanban SET depende_de_id = NULL WHERE depende_de_id = $1', [id]);
+    await pool.query('DELETE FROM demandas_comentarios WHERE demanda_id = $1', [id]).catch(() => {});
+    await pool.query('DELETE FROM demandas_kanban WHERE id = $1', [id]);
+    return res.json({ deleted: true, id, titulo: exists.rows[0].titulo });
+  } catch (err) {
+    console.error('[Kanban Delete Error]:', err);
+    return res.status(500).json({ error: 'Erro ao excluir cartão do Kanban.' });
   }
 });
 
@@ -2173,12 +2208,22 @@ app.patch('/api/clientes/:id/inativar', authMiddleware, async (req, res) => {
 
     await pool.query(
       `UPDATE empresas_clientes
-       SET status_ativo = FALSE,
+       SET status = 'inativo',
+           status_ativo = FALSE,
            pasta_dell = COALESCE($1, pasta_dell),
            updated_at = CURRENT_TIMESTAMP
        WHERE id = $2`,
       [novoCaminhoDell, id]
     );
+
+    await pool.query(
+      `UPDATE demandas_kanban
+       SET status_coluna = 'arquivado',
+           updated_at = CURRENT_TIMESTAMP
+       WHERE empresa_id = $1
+         AND status_coluna NOT IN ('concluido', 'arquivado')`,
+      [id]
+    ).catch(() => {});
 
     return res.json({
       ok: true,
@@ -5195,6 +5240,7 @@ async function garantirSchemaEmailCorporativo() {
         horario_fim VARCHAR(10) NOT NULL DEFAULT '18:00',
         dias_uteis VARCHAR(20) NOT NULL DEFAULT '1,2,3,4,5',
         whatsapp_alerta VARCHAR(30) DEFAULT NULL,
+        assinatura_html TEXT,
         ativo BOOLEAN NOT NULL DEFAULT false,
         ultimo_teste_em TIMESTAMPTZ,
         ultimo_teste_ok BOOLEAN,
@@ -5210,6 +5256,14 @@ async function garantirSchemaEmailCorporativo() {
       ALTER TABLE outlook_config ADD COLUMN IF NOT EXISTS smtp_host VARCHAR(255) NOT NULL DEFAULT 'smtps.email.com.br';
       ALTER TABLE outlook_config ADD COLUMN IF NOT EXISTS smtp_port INTEGER NOT NULL DEFAULT 465;
       ALTER TABLE outlook_config ADD COLUMN IF NOT EXISTS smtp_secure BOOLEAN NOT NULL DEFAULT true;
+      ALTER TABLE outlook_config ADD COLUMN IF NOT EXISTS assinatura_html TEXT;
+      UPDATE outlook_config SET assinatura_html = $$
+<div data-vita-sig="1" style="margin-top:16px;padding-top:12px;border-top:1px solid #e5e5ea;font-family:Helvetica,Arial,sans-serif;font-size:12px;color:#1d1d1f;line-height:1.5;">
+  <strong style="font-size:13px;">VitaCare Ocupacional</strong><br>
+  Medicina do Trabalho · Saúde Ocupacional · Segurança do Trabalho<br>
+  <span style="color:#6e6e73;">Este e-mail e seus anexos são confidenciais e destinados exclusivamente ao seu destinatário. Se você o recebeu por engano, por favor, notifique o remetente e apague-o.</span>
+</div>
+$$ WHERE id = 1 AND (assinatura_html IS NULL OR assinatura_html = '');
 
       CREATE TABLE IF NOT EXISTS outlook_caixas (
         id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -5369,6 +5423,7 @@ app.get('/api/outlook/config', authMiddleware, adminMiddleware, async (req, res)
         horario_fim: cfg.horario_fim || '18:00',
         dias_uteis: cfg.dias_uteis || '1,2,3,4,5',
         whatsapp_alerta: cfg.whatsapp_alerta || '',
+        assinatura_html: cfg.assinatura_html || '',
         ativo: Boolean(cfg.ativo),
         ultimo_teste_em: cfg.ultimo_teste_em || null,
         ultimo_teste_ok: cfg.ultimo_teste_ok,
@@ -5391,7 +5446,7 @@ app.put('/api/outlook/config', authMiddleware, adminMiddleware, async (req, res)
       smtp_host, smtp_port, smtp_secure,
       tenant_id, client_id, client_secret,
       horario_inicio, horario_fim, dias_uteis,
-      whatsapp_alerta, ativo
+      whatsapp_alerta, assinatura_html, ativo
     } = req.body || {};
 
     const curRes = await pool.query('SELECT * FROM outlook_config WHERE id = 1');
@@ -5416,11 +5471,12 @@ app.put('/api/outlook/config', authMiddleware, adminMiddleware, async (req, res)
         horario_fim = COALESCE(NULLIF($12,''), horario_fim),
         dias_uteis = COALESCE(NULLIF($13,''), dias_uteis),
         whatsapp_alerta = $14,
-        ativo = COALESCE($15, ativo),
+        assinatura_html = CASE WHEN $16::boolean THEN $15::TEXT ELSE assinatura_html END,
+        ativo = COALESCE($17, ativo),
         updated_at = NOW()
       WHERE id = 1
       RETURNING modo_conexao, imap_host, imap_port, imap_tls, smtp_host, smtp_port, smtp_secure,
-                horario_inicio, horario_fim, dias_uteis, whatsapp_alerta, ativo, updated_at
+                horario_inicio, horario_fim, dias_uteis, whatsapp_alerta, assinatura_html, ativo, updated_at
     `, [
       modo_conexao ? String(modo_conexao).trim() : '',
       imap_host ? String(imap_host).trim() : '',
@@ -5436,6 +5492,8 @@ app.put('/api/outlook/config', authMiddleware, adminMiddleware, async (req, res)
       horario_fim || '',
       dias_uteis || '',
       whatsapp_alerta !== undefined ? (String(whatsapp_alerta).trim() ? String(whatsapp_alerta).replace(/\D/g, '') : null) : (cur.whatsapp_alerta || null),
+      assinatura_html !== undefined ? String(assinatura_html) : null,
+      assinatura_html !== undefined,
       typeof ativo === 'boolean' ? ativo : null
     ]);
     res.json({ ok: true, config: rows[0] });
@@ -5850,6 +5908,7 @@ app.post('/api/webmail/caixas/:caixaId/enviar', authMiddleware, async (req, res)
     const { to, cc, subject, text, html, in_reply_to, references, reply_folder, reply_uid } = req.body || {};
     const result = await outlookWorker.enviarEmailSmtp(conn, {
       to, cc, subject, text, html,
+      assinaturaHtml: cfg.assinatura_html || '',
       inReplyTo: in_reply_to,
       references,
       replyFolder: reply_folder,
