@@ -368,7 +368,77 @@ const wahaAutoReplyLocks = new Map();
 const WAHA_DEDUPE_TTL_MS = 5 * 60 * 1000;
 const WAHA_AUTOREPLY_COOLDOWN_MS = 30 * 1000;
 
-function registrarOuChecarWahaMsgId(msgId) {
+// ID curto da mensagem (parte final de "true_<chat>_<ID>"): o mesmo ID chega com prefixos
+// diferentes (@c.us vs @lid) no retorno do sendText e no webhook, então comparamos só o sufixo.
+function idCurtoWaha(msgId) {
+  if (!msgId) return null;
+  const partes = String(msgId).split('_');
+  return partes[partes.length - 1] || null;
+}
+
+// Normaliza sufixos de JID equivalentes (@s.whatsapp.net == @c.us)
+function normalizarChatId(chatId) {
+  return String(chatId || '').replace(/@s\.whatsapp\.net$/, '@c.us');
+}
+
+// Variantes do mesmo telefone BR com/sem o 9º dígito (55 + DDD + [9] + 8 dígitos)
+function variantesChatId(chatId) {
+  const m = /^(55\d{2})(9?)(\d{8})@c\.us$/.exec(chatId || '');
+  if (!m) return [chatId];
+  return [chatId, m[2] ? `${m[1]}${m[3]}@c.us` : `${m[1]}9${m[3]}@c.us`];
+}
+
+const wahaLidCache = new Map();
+
+// Resolve contatos @lid para o número real (@c.us), evitando 2 conversas para o mesmo contato.
+async function resolverChatId(session, chatIdBruto, jidAlt) {
+  const chatId = normalizarChatId(chatIdBruto);
+  if (!chatId.endsWith('@lid')) return chatId;
+  const alt = normalizarChatId(jidAlt);
+  if (alt.endsWith('@c.us')) { wahaLidCache.set(chatId, alt); return alt; }
+  if (wahaLidCache.has(chatId)) return wahaLidCache.get(chatId);
+  try {
+    const r = await fetch(`${WAHA_URL}/api/${session}/lids/${encodeURIComponent(chatId)}`, {
+      headers: { 'X-Api-Key': WAHA_API_KEY },
+    });
+    if (r.ok) {
+      const d = await r.json().catch(() => null);
+      const pn = normalizarChatId(d?.pn);
+      if (pn.endsWith('@c.us')) { wahaLidCache.set(chatId, pn); return pn; }
+    }
+  } catch (e) {
+    console.warn('[Resolver LID Warning]:', e.message);
+  }
+  return chatId;
+}
+
+// Funde conversas duplicadas do mesmo contato em uma só (mensagens, demandas e transferências migram junto)
+async function mesclarConversas(destinoId, origemIds) {
+  const ids = origemIds.filter(i => i && i !== destinoId);
+  if (ids.length === 0) return;
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    await client.query('UPDATE mensagens SET conversa_id = $1 WHERE conversa_id = ANY($2::uuid[])', [destinoId, ids]);
+    await client.query('UPDATE demandas_kanban SET conversa_origem_id = $1 WHERE conversa_origem_id = ANY($2::uuid[])', [destinoId, ids]);
+    await client.query('UPDATE transferencias_seletivas SET conversa_id = $1 WHERE conversa_id = ANY($2::uuid[])', [destinoId, ids]);
+    await client.query(
+      `UPDATE conversas_whatsapp d SET
+         empresa_id = COALESCE(d.empresa_id, (SELECT empresa_id FROM conversas_whatsapp WHERE id = ANY($2::uuid[]) AND empresa_id IS NOT NULL LIMIT 1)),
+         atendente_id = COALESCE(d.atendente_id, (SELECT atendente_id FROM conversas_whatsapp WHERE id = ANY($2::uuid[]) AND atendente_id IS NOT NULL LIMIT 1))
+       WHERE d.id = $1`, [destinoId, ids]);
+    await client.query('DELETE FROM conversas_whatsapp WHERE id = ANY($1::uuid[])', [ids]);
+    await client.query('COMMIT');
+  } catch (e) {
+    await client.query('ROLLBACK').catch(() => {});
+    throw e;
+  } finally {
+    client.release();
+  }
+}
+
+function registrarOuChecarWahaMsgId(msgIdCompleto) {
+  const msgId = idCurtoWaha(msgIdCompleto);
   if (!msgId) return false;
   const now = Date.now();
   if (wahaRecentMsgIds.size > 2000) {
@@ -412,11 +482,14 @@ app.post('/webhook/waha', async (req, res) => {
 
       // Se foi enviado pelo número (fromMe: true), o destinatário é o cliente
       // Se foi recebido (fromMe: false), o remetente é o cliente
-      const chatId = isFromMe 
+      const chatIdBruto = isFromMe 
         ? (payload.to || payload._data?.key?.remoteJid || payload.from)
         : payload.from;
 
-      if (!chatId || chatId === 'status@broadcast') return;
+      if (!chatIdBruto || chatIdBruto === 'status@broadcast') return;
+
+      const remoteJidAlt = payload._data?.key?.remoteJidAlt || payload._data?.key?.participantAlt || null;
+      const chatId = await resolverChatId(session, chatIdBruto, remoteJidAlt);
 
       const wahaMsgId = payload.id || null;
 
@@ -432,7 +505,6 @@ app.post('/webhook/waha', async (req, res) => {
       }
 
       const pushName = payload._data?.pushName || payload._data?.notifyName || payload.pushName;
-      const remoteJidAlt = payload._data?.key?.remoteJidAlt;
       const corpoMensagem = payload.body || (payload.hasMedia ? '[Mídia / Anexo]' : '');
       if (!corpoMensagem && !payload.hasMedia) return;
 
@@ -442,10 +514,25 @@ app.post('/webhook/waha', async (req, res) => {
       if (session === 'sessao_tecnico') setorInicial = 'tecnico';
 
       // 1. Localiza ou cria a conversa
-      let conversaResult = await pool.query(
-        'SELECT id, setor_atual, status_atendimento, empresa_id, nome_contato FROM conversas_whatsapp WHERE chat_id = $1 AND sessao_waha = $2',
-        [chatId, session]
-      );
+      const candidatosChat = [...new Set([chatId, chatIdBruto, normalizarChatId(chatIdBruto), ...variantesChatId(chatId)])];
+      const SQL_BUSCA_CONVERSA = `SELECT id, chat_id, setor_atual, status_atendimento, empresa_id, nome_contato
+           FROM conversas_whatsapp WHERE chat_id = ANY($1) AND sessao_waha = $2
+          ORDER BY (chat_id = $3) DESC, created_at ASC`;
+      let conversaResult = await pool.query(SQL_BUSCA_CONVERSA, [candidatosChat, session, chatId]);
+
+      // Mesmo contato com mais de uma conversa (@lid x @c.us, com/sem 9º dígito): funde em uma só
+      if (conversaResult.rows.length > 1) {
+        try {
+          await mesclarConversas(conversaResult.rows[0].id, conversaResult.rows.slice(1).map(r => r.id));
+        } catch (mErr) {
+          console.warn('[Merge Conversas Warning]:', mErr.message);
+        }
+        conversaResult = await pool.query(SQL_BUSCA_CONVERSA, [candidatosChat, session, chatId]);
+      }
+      // Conversa existente com ID em formato antigo (ex.: @lid): passa a usar o ID canônico
+      if (conversaResult.rows.length > 0 && conversaResult.rows[0].chat_id !== chatId) {
+        await pool.query('UPDATE conversas_whatsapp SET chat_id = $1 WHERE id = $2', [chatId, conversaResult.rows[0].id]).catch(() => {});
+      }
 
       let conversaId;
       if (conversaResult.rows.length > 0) {
@@ -487,6 +574,7 @@ app.post('/webhook/waha', async (req, res) => {
           `INSERT INTO conversas_whatsapp 
            (chat_id, nome_contato, sessao_waha, numero_destino, setor_atual, status_atendimento, ultima_mensagem_preview, ultima_mensagem_at, empresa_id)
            VALUES ($1, $2, $3, $4, $5, 'triagem', $6, CURRENT_TIMESTAMP, $7)
+           ON CONFLICT (chat_id, sessao_waha) DO UPDATE SET ultima_mensagem_at = CURRENT_TIMESTAMP
            RETURNING id`,
           [chatId, nomeCriacao, session, session, setorInicial, corpoMensagem.substring(0, 200), empresaMatchId]
         );
@@ -507,6 +595,18 @@ app.post('/webhook/waha', async (req, res) => {
       // Reconciliação anti-duplicação de eco outbound: se o operador acabou de enviar pelo painel
       // e o sendText não retornou waha_message_id (ficou NULL), vincula o ID do webhook na mesma linha
       if (isFromMe && wahaMsgId) {
+        // Eco com ID em formato diferente do retornado pelo sendText (mesmo sufixo): já gravado pelo painel
+        const idCurto = idCurtoWaha(wahaMsgId);
+        const jaGravada = await pool.query(
+          `SELECT id FROM mensagens
+            WHERE conversa_id = $1 AND direcao = 'outbound'
+              AND created_at >= NOW() - INTERVAL '5 minutes'
+              AND waha_message_id LIKE '%' || $2
+            LIMIT 1`,
+          [conversaId, idCurto]
+        );
+        if (jaGravada.rows.length > 0) return;
+
         const reconcileRes = await pool.query(
           `UPDATE mensagens
               SET waha_message_id = $1
@@ -705,7 +805,8 @@ async function sincronizarMensagensWAHA(conversaId) {
 
         await pool.query(
           `INSERT INTO mensagens (conversa_id, direcao, tipo, conteudo, waha_message_id, midia_url, lida, created_at)
-           VALUES ($1, $2, $3, $4, $5, $6, TRUE, $7)`,
+           VALUES ($1, $2, $3, $4, $5, $6, TRUE, $7)
+           ON CONFLICT (waha_message_id) WHERE waha_message_id IS NOT NULL DO NOTHING`,
           [conversaId, direcao, tipo, corpo, m.id, mediaUrl, dataEnvio]
         );
       }
@@ -7191,10 +7292,46 @@ async function garantirTabelaKanbanColunas() {
   }
 }
 
+// Garante o índice único que sustenta o ON CONFLICT do WhatsApp e limpa duplicatas já gravadas
+async function garantirDedupWhatsApp() {
+  try {
+    // Mensagens duplicadas (mesmo waha_message_id): mantém a mais antiga, preferindo a que tem operador
+    const dup = await pool.query(`
+      DELETE FROM mensagens m USING (
+        SELECT id, ROW_NUMBER() OVER (
+          PARTITION BY waha_message_id
+          ORDER BY (operador_id IS NULL), created_at, id) AS rn
+        FROM mensagens WHERE waha_message_id IS NOT NULL
+      ) d WHERE m.id = d.id AND d.rn > 1`);
+    if (dup.rowCount) console.log(`[WhatsApp Dedup]: ${dup.rowCount} mensagens duplicadas removidas`);
+    await pool.query(`CREATE UNIQUE INDEX IF NOT EXISTS idx_mensagens_waha_id_unico
+                        ON mensagens (waha_message_id) WHERE waha_message_id IS NOT NULL`);
+
+    // Conversas duplicadas @s.whatsapp.net x @c.us e com/sem 9º dígito: funde (@lid é resolvido no webhook)
+    const convs = await pool.query(`SELECT id, chat_id, sessao_waha FROM conversas_whatsapp ORDER BY created_at`);
+    const grupos = new Map();
+    for (const c of convs.rows) {
+      const norm = normalizarChatId(c.chat_id);
+      const m = /^(55\d{2})9?(\d{8})@c\.us$/.exec(norm);
+      const chave = `${c.sessao_waha}|${m ? m[1] + m[2] : norm}`;
+      if (!grupos.has(chave)) grupos.set(chave, []);
+      grupos.get(chave).push(c);
+    }
+    for (const lista of grupos.values()) {
+      if (lista.length < 2) continue;
+      await mesclarConversas(lista[0].id, lista.slice(1).map(c => c.id));
+      console.log(`[WhatsApp Dedup]: ${lista.length} conversas de ${lista[0].chat_id} fundidas`);
+    }
+  } catch (err) {
+    console.error('❌ [WhatsApp Dedup] Erro:', err.message);
+  }
+}
+
 app.listen(PORT, '0.0.0.0', async () => {
   console.log(`[VitaCare Central Atendimento] Rodando na porta ${PORT}`);
   console.log(`[Soberano Mode]: Conectado ao PostgreSQL em ${process.env.PGHOST || '127.0.0.1'}:${process.env.PGPORT || '5432'}`);
   await garantirTabelaTransferenciasSeletivas();
+  await garantirDedupWhatsApp();
   await garantirSchemaEmailCorporativo();
   await garantirSchemaCalendarioEPgrPcmso();
   await garantirTabelaKanbanColunas();
